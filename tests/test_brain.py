@@ -141,6 +141,6 @@ def test_refusal_is_reported():
 
 
 def test_only_puzzles_get_thinking():
-    from wingsuit.brain import _PUZZLE
-    assert _PUZZLE.search("Solve this Seduku for me.") and _PUZZLE.search("work out the answer")
+    from wingsuit.brain import _PUZZLE, _SUDOKU
+    assert _SUDOKU.search("Solve this Seduku for me.") and _PUZZLE.search("Solve this riddle.") and _PUZZLE.search("work out the answer")
     assert not _PUZZLE.search("Play this game for me.") and not _PUZZLE.search("open the email from Dana")

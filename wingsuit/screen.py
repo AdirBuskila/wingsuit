@@ -249,7 +249,7 @@ def window_rect(hwnd: int) -> tuple[int, int, int, int]:
     return max(r.left, -32000), max(r.top, -32000), r.right, r.bottom
 
 
-def screenshot(region: tuple[int, int, int, int] | None = None, max_side: int = 1280):
+def screenshot(region: tuple[int, int, int, int] | None = None, max_side: int = 1280, mirror: bool = False):
     """Returns (base64 jpeg, left, top, scale); screen = left + image_x * scale."""
     import mss
     from PIL import Image
@@ -263,6 +263,8 @@ def screenshot(region: tuple[int, int, int, int] | None = None, max_side: int = 
     scale = max(1.0, max(img.size) / max_side)
     if scale > 1:
         img = img.resize((round(img.width / scale), round(img.height / scale)), Image.BILINEAR)
+    if mirror:
+        img = img.transpose(Image.FLIP_LEFT_RIGHT)
     buf = io.BytesIO()
     img.save(buf, "JPEG", quality=78)
     return base64.b64encode(buf.getvalue()).decode(), box["left"], box["top"], scale

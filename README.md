@@ -60,6 +60,7 @@ Simple commands work right away, offline, with no account. For everything else, 
 - "Take a screenshot of the chart and attach it in a reply to Leah."
 - "Make the orb red and blue, and have it rotate."
 - "Play this game for me for about ten seconds." Then, while it plays: "Go faster."
+- "Solve this Sudoku." It reads the board, solves it and fills it in on your PC, with no AI call when the whole board is in view.
 - "From now on, every time I snap my fingers, hit send."
 
 ## The flyer
@@ -104,7 +105,7 @@ This is a very new project, so here's what to expect:
 
 - English only for now.
 - It was tested on one Windows 10 laptop, mostly with a synthetic voice. Live mode, finger snaps and the webcam need more testing with real microphones, rooms and cameras. If one of them fails for you, that's a useful bug report.
-- **Known to fail right now:** solving a Sudoku, playing fast games like Snake, and reading things you hold up to the webcam. These are being worked on.
+- It can play 2048, Sudoku and Google's Snake. Other games that keep moving by themselves are too fast for it.
 - Claude can get things wrong. In testing it sometimes needed a second try on long requests with several steps.
 - The speech model is small and fast, and it sometimes mishears short words. Wingsuit fixes the common slips ("note pad", "flick seven").
 - It can't control windows running as administrator. Windows forbids it.

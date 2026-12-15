@@ -109,7 +109,20 @@ def parse(text: str, apps=None, snap: Snapshot | None = None) -> Reflex | None:
     t = re.sub(r"\bper cent\b", "percent", normalize(text))
     if not t:
         return None
-    return _parse(t, apps, snap) or _second_hearing(t.lower(), apps, snap)
+    return _game(t.lower(), snap) or _parse(t, apps, snap) or _second_hearing(t.lower(), apps, snap)
+
+
+def _game(low: str, snap: Snapshot | None) -> Reflex | None:
+    """Games the app plays by itself. Claude takes over if the board can't be found."""
+    if snap is None or len(low.split()) > 14:
+        return None
+    about = f"{low} {snap.title.lower()}"
+    if re.search(r"s[eou]d[aou]ku", about) and re.search(r"\b(?:solve|finish|complete)\b", low) and \
+            not re.search(r"^(?:did|have|has|how|what|why|who|is|was|when)\b|n't\b|\bnot\b|\bnew\b|\bopen\b|\bthen\b", low):
+        return Reflex([{"do": "sudoku"}])
+    if "snake" in about and re.match(r"^(?:(?:all right|alright|now),? )?(?:play|take control|take over)(?: (?:of )?(?:it|this|the|snake|game|for me|yourself))*$", low):
+        return Reflex([{"do": "snake"}])
+    return None
 
 
 def _second_hearing(low: str, apps, snap: Snapshot | None) -> Reflex | None:

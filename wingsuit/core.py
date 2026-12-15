@@ -284,12 +284,17 @@ class Pilot:
             finally:
                 self.hands.trusted = self.hands.drafts = None
             self.last.update(ms=round((time.perf_counter() - t0) * 1000), ok=res.ok, error=res.error)
-            self._log()
-            if res.ok:
-                self.ui("done", res.done[-1].capitalize(), 1.3)
-            else:
-                self.ui("error", res.error.split("failed: ", 1)[-1].capitalize(), 4)
-            return
+            game = r.steps[0]["do"] in ("sudoku", "snake")
+            if res.ok or not game or self.hands.typed:
+                self._log()
+                if res.ok:
+                    self.ui("done", res.done[-1].capitalize(), 4 if game else 1.3)
+                    if game:
+                        self.speak(res.done[-1])
+                else:
+                    self.ui("error", res.error.split("failed: ", 1)[-1].capitalize(), 4)
+                return
+            snap = self.eyes.snapshot()  # no board found: Claude can scroll to it or start the game
         self.last["path"] = "claude"
         live = self.live and not info.get("held")  # words said while holding the key are always meant for us
         self.ui("thinking", text)
@@ -313,7 +318,7 @@ class Pilot:
             self.ui("error", _explain(reply.error), 7)
             self.speak("I couldn't do that.")
             return
-        if reply.text.strip(" .!\"").lower() == "ignore":
+        if not_for_us(reply.text, live and not reply.calls):
             self.ui("idle", "") if live else self.ui("done", "Say that again?", 3)
             return
         self.ui("done", reply.text or "Done", min(12, 2.5 + len(reply.text) / 22))
@@ -338,6 +343,12 @@ class Pilot:
             row = {"at": time.strftime("%Y-%m-%d %H:%M:%S"), **self.last}
             with open(ROOT / "wingsuit.log", "a", encoding="utf-8") as f:
                 f.write(json.dumps(row, ensure_ascii=False) + "\n")
+
+
+def not_for_us(reply: str, live: bool) -> bool:
+    """Claude's "ignore", or it talking to itself about what it overheard."""
+    words = reply.strip(" .!\"'*").lower()
+    return words == "ignore" or live and bool(re.search(r"^ignore\b|\bignore$|\bthe user\b|\bthe assistant\b", words))
 
 
 def _explain(error: str) -> str:

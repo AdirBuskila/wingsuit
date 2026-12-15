@@ -10,11 +10,12 @@ from dataclasses import dataclass, field
 from typing import Callable
 from urllib.parse import quote_plus, urlparse
 
-from . import capture, control, safety
+from . import capture, control, games, safety
 from .screen import Element, Eyes, Snapshot, window_rect
 
 STEPS = ("click", "double_click", "right_click", "drag", "type", "key", "scroll", "open", "switch",
-         "window", "url", "volume", "wait", "powershell", "repeat", "capture", "record", "card")
+         "window", "url", "volume", "wait", "powershell", "repeat", "capture", "record", "card",
+         "sudoku", "snake")
 
 
 class Stopped(Exception):
@@ -262,6 +263,131 @@ class Hands:
             n += 1
             self._pause(gap)
         return f"pressed {n} keys"
+
+    def _do_sudoku(self, step, res) -> str:
+        """Read the board, solve it, type the numbers and check them. Claude's reading is the backup."""
+        hwnd = control.foreground()
+        rows, end = step.get("rows"), time.monotonic() + 3
+        while True:
+            img = capture.grab()
+            board = games.find_board(img)
+            if rows is not None or board and len(games.solve(games.read_digits(img, board))) == 1 or time.monotonic() > end:
+                break
+            self._pause(0.3)  # a banner often covers part of a new board for a moment
+            if self.nudge.is_set():
+                break
+        if board is None:
+            raise StepError("no whole Sudoku board is visible; bring all of it into view, or close what covers it, such as a "
+                            "cookie notice. Do not start a new game")
+        marks = games.read_marks(img, board)
+        grid = games.read_digits(img, board)  # red digits are mistakes: they count as empty and get replaced
+        if rows is not None:
+            # Claude reads digits well but miscounts empty squares, so only the digits are taken from it.
+            rows = [re.sub(r"[^1-9]", "", str(r)) for r in rows] if isinstance(rows, list) else []
+            want = [sum(m != "." for m in marks[r * 9:r * 9 + 9]) for r in range(9)]
+            if [len(r) for r in rows] != want:
+                raise StepError(f"rows must hold {', '.join(map(str, want))} digits from top to bottom, "
+                                f"but yours hold {', '.join(str(len(r)) for r in rows)}. Look and read them again")
+            digits = iter("".join(rows))
+            grid = "".join("0" if m == "." else (d := next(digits)) if m == "#" else (next(digits), "0")[1] for m in marks)
+        answers = games.solve(grid)
+        if len(answers) != 1:
+            bad = games.clash(grid)
+            where = f": row {bad[0] // 9 + 1} column {bad[0] % 9 + 1} and row {bad[1] // 9 + 1} column {bad[1] % 9 + 1} clash" if bad else ""
+            raise StepError(f"read as {' '.join(grid[r:r + 9] for r in range(0, 81, 9))}, which has "
+                            f"{'no' if not answers else 'more than one'} solution{where}. Look, and pass the digits you see in rows; "
+                            "if they are the same, a number entered earlier is wrong")
+        todo = [i for i in range(81) if grid[i] == "0"]
+        self.show(f"Solved. Filling in {len(todo)} numbers", None)
+        pad: dict[str, tuple[int, int]] = {}
+
+        def put(i: int) -> None:
+            self._alive()
+            if control.foreground() != hwnd:
+                raise StepError("another window came to the front")
+            control.click(*games.center(board, i))
+            self._pause(0.015)
+            if pad:
+                control.click(*pad[answers[0][i]])
+            else:
+                control.press(answers[0][i])
+            self._pause(0.015)
+
+        def look() -> str:
+            """Find the board again each time, since an advert can move it."""
+            nonlocal board
+            img = capture.grab()
+            board = games.find_board(img)
+            return games.read_marks(img, board) if board else ""
+
+        def settled(i: int) -> str:
+            end = time.monotonic() + 0.8
+            while (m := look()) and m[i] != "#" and time.monotonic() < end:
+                self._pause(0.05)
+            return m
+
+        self.typed = True
+        put(todo[0])
+        m = settled(todo[0])
+        if m and m[todo[0]] == ".":  # this site wants its own number buttons
+            l, t, r, b = board
+            for e in self.eyes.snapshot(False).elements:
+                x, y = e.center
+                if e.name.strip() in set("123456789") and not (l <= x < r and t <= y < b):
+                    pad.setdefault(e.name.strip(), (x, y))
+            if len(pad) < 9:
+                raise StepError("the first number did not appear on the board, so I stopped")
+            put(todo[0])
+            m = settled(todo[0])
+        if not m or m[todo[0]] != "#":
+            raise StepError("the first number was not accepted, so I stopped before making more mistakes")
+        for _ in range(2):
+            for r in range(9):
+                row = [i for i in todo if i // 9 == r and m[i] != "#"]
+                if not row:
+                    continue
+                for i in row:
+                    put(i)
+                last = r == max(i for i in todo) // 9
+                m = settled(row[-1])
+                if not m:
+                    if last:
+                        return "filled in every number, and then something covered the board, probably the win screen"
+                    raise StepError("the board moved out of view or got covered, so I stopped")
+                if red := [i for i in todo if m[i] == "!"]:
+                    raise StepError(f"the site marked row {red[0] // 9 + 1} column {red[0] % 9 + 1} wrong, so I stopped")
+            if all(m[i] == "#" for i in todo):
+                return f"solved it: {len(todo)} numbers entered, all squares filled, none marked wrong"
+        raise StepError(f"{sum(m[i] != '#' for i in todo)} squares are still empty")
+
+    def _do_snake(self, step, res) -> str:
+        self._pause(0.1)
+        with capture.camera_roll() as grab:
+            try:
+                bot = games.Snake(grab(None))
+            except ValueError as e:
+                raise StepError(str(e)) from None
+            self.show("Playing Snake. Move the mouse to stop", None)
+            hwnd, end = control.foreground(), time.monotonic() + max(5, min(float(step.get("seconds") or 300), 600))
+            self.typed = True
+            control.press(bot.start())
+            at, moved = bot.head, time.monotonic()
+            while time.monotonic() < end and not self.nudge.is_set():
+                self._alive()
+                if control.foreground() != hwnd:
+                    raise StepError("another window came to the front")
+                if key := bot.feed(grab(bot.box)):
+                    control.press(key)
+                if bot.over:
+                    break
+                if bot.head != at:
+                    at, moved = bot.head, time.monotonic()
+                elif time.monotonic() - moved > 1.5:
+                    bot.over = True
+                    break
+        if bot.over:
+            return f"played until the game ended: {bot.apples} apples eaten"
+        return f"stopped playing after {bot.apples} apples, the game is still running"
 
     def _area(self, step: dict, res: Result):
         if step.get("id") is not None:

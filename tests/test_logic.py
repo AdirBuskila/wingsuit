@@ -158,3 +158,13 @@ def test_second_hearing_does_not_guess(heard):
 def test_numbers_match_buttons_either_way(said, button):
     snap = Snapshot(title="Calc", elements=[el(1, "button", "Eight"), el(2, "button", button)])
     assert steps(said, snap) == [{"do": "click", "id": 2}]
+
+
+@pytest.mark.parametrize("said, title, want", [
+    ("Solve this Seduku for me.", "Chrome", "sudoku"), ("Nice. Now from this screenshot, solve the game.", "Easy Sudoku - Chrome", "sudoku"),
+    ("Did you solve it?", "Easy Sudoku - Chrome", None), ("Solve this for me", "Homework", None),
+    ("Press the new game", "Easy Sudoku", None), ("Take control.", "classic snake game - Google", "snake"),
+    ("All right, play the game.", "Snake", "snake"), ("Play this game for me.", "2048", None), ("play snake charmer on spotify", "Snake", None)])
+def test_games_played_without_claude(said, title, want):
+    r = reflex.parse(said, FakeApps(), Snapshot(1, title, "chrome", []))
+    assert (r.steps[0]["do"] if r else None) == want

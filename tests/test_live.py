@@ -182,3 +182,18 @@ def test_long_sentences_get_time_for_another_one():
         assert more_to_come(quick) == 0
     assert more_to_come("Take a screenshot of the chart and attach it in a reply to Leah's email.") > 0
     assert more_to_come("Open my mail and") > 0
+
+
+@pytest.mark.parametrize("reply, live, want", [
+    ("ignore", True, True), ("Ignore.", False, True), ("I'll ignore", True, True),
+    ("The user says they ran the tests, so I'll acknowledge and wait.\n\nGot it.", True, True),
+    ("The user guide is open.", False, False), ("It is 17 degrees.", True, False)])
+def test_overheard_talk_gets_no_answer(reply, live, want):
+    from wingsuit.core import not_for_us
+    assert not_for_us(reply, live) == want
+
+
+def test_virtual_and_infrared_cameras_are_skipped():
+    from wingsuit.capture import _NOT_A_CAMERA
+    names = ["USB2.0 HD UVC WebCam", "USB2.0 IR UVC WebCam", "OBS Virtual Camera", "Logitech BRIO"]
+    assert [n for n in names if not _NOT_A_CAMERA.search(n)] == ["USB2.0 HD UVC WebCam", "Logitech BRIO"]

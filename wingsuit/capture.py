@@ -6,6 +6,7 @@ import base64
 import contextlib
 import ctypes as C
 import io
+import re
 import struct
 import threading
 import time
@@ -52,6 +53,26 @@ def shot(rect: Rect | None = None) -> Path:
     img.save(buf, "BMP")
     to_clipboard(path, buf.getvalue()[14:])
     return path
+
+
+@contextlib.contextmanager
+def camera_roll():
+    """Gives a function that takes pictures of the screen quickly, as RGB arrays."""
+    import mss
+    import numpy as np
+    with mss.MSS() as s:
+        def grab(rect: Rect | None):
+            m = s.monitors[1]
+            box = m if rect is None else {"left": m["left"] + rect[0], "top": m["top"] + rect[1],
+                                          "width": rect[2] - rect[0], "height": rect[3] - rect[1]}
+            return np.asarray(s.grab(box))[:, :, 2::-1]
+        yield grab
+
+
+def grab():
+    """The main screen as an RGB array, without our overlay."""
+    with camera_roll() as take, control.unseen():
+        return take(None).copy()
 
 
 def record(rect: Rect | None, seconds: float, alive=lambda: None, fps: int = 20) -> Path:
@@ -143,31 +164,76 @@ def _put(*formats: tuple[int, bytes]) -> None:
 _camera_lock = threading.Lock()
 
 
+# Not cameras anyone holds things up to: OBS and friends, and the infrared one for sign-in.
+_NOT_A_CAMERA = re.compile(r"virtual|\bobs\b|infrared|\bir\b", re.I)
+
+
+def camera_names() -> list[str]:
+    """DirectShow's list, in the order OpenCV numbers them."""
+    import comtypes
+    from comtypes import COMMETHOD, GUID, HRESULT, IUnknown
+    from comtypes.automation import VARIANT
+
+    def empty(n):
+        return [COMMETHOD([], HRESULT, f"_unused{i}") for i in range(n)]
+
+    class Bag(IUnknown):
+        _iid_ = GUID("{55272A00-42CB-11CE-8135-00AA004BB851}")
+        _methods_ = [COMMETHOD([], HRESULT, "Read", (["in"], C.c_wchar_p), (["in"], C.POINTER(VARIANT)), (["in"], C.c_void_p))]
+
+    class Moniker(IUnknown):
+        _iid_ = GUID("{0000000F-0000-0000-C000-000000000046}")
+        _methods_ = empty(6) + [COMMETHOD([], HRESULT, "BindToStorage", (["in"], C.c_void_p), (["in"], C.c_void_p),
+                                          (["in"], C.POINTER(GUID)), (["in"], C.POINTER(C.POINTER(Bag))))]
+
+    class Monikers(IUnknown):
+        _iid_ = GUID("{00000102-0000-0000-C000-000000000046}")
+        _methods_ = [COMMETHOD([], HRESULT, "Next", (["in"], C.c_ulong), (["in"], C.POINTER(C.POINTER(Moniker))),
+                               (["in"], C.c_void_p))]
+
+    class Devices(IUnknown):
+        _iid_ = GUID("{29840822-5B84-11D0-BD3B-00A0C911CE86}")
+        _methods_ = [COMMETHOD([], HRESULT, "CreateClassEnumerator", (["in"], C.POINTER(GUID)),
+                               (["in"], C.POINTER(C.POINTER(Monikers))), (["in"], C.c_ulong))]
+
+    control.com_init()
+    dev = comtypes.CoCreateInstance(GUID("{62BE5D10-60EB-11D0-BD3B-00A0C911CE86}"), Devices)
+    each, names = C.POINTER(Monikers)(), []
+    dev.CreateClassEnumerator(C.byref(GUID("{860BB310-5D01-11D0-BD3B-00A0C911CE86}")), C.byref(each), 0)
+    while each:
+        m, bag, name = C.POINTER(Moniker)(), C.POINTER(Bag)(), VARIANT()
+        if each.Next(1, C.byref(m), None) != 0 or not m:
+            break
+        try:
+            m.BindToStorage(None, None, C.byref(Bag._iid_), C.byref(bag))
+            bag.Read("FriendlyName", C.byref(name), None)
+            names.append(str(name.value))
+        except OSError:
+            names.append("")  # keep the numbering right
+    return names
+
+
 def _open_camera():
-    """The first camera that sees colour: many laptops also list an infrared one for sign-in."""
     import cv2
-    spare = None
-    for i in range(3):
-        cam = cv2.VideoCapture(i, cv2.CAP_DSHOW)
+    try:
+        names = camera_names()
+    except OSError:
+        names = [""] * 3
+    for i in (i for i, n in enumerate(names) if not _NOT_A_CAMERA.search(n)):
+        # Everything in one go: changing the size afterwards starts the camera a second time.
+        cam = cv2.VideoCapture(i, cv2.CAP_DSHOW, [cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"),
+                                                  cv2.CAP_PROP_FRAME_WIDTH, 1280, cv2.CAP_PROP_FRAME_HEIGHT, 720])
         if not cam.isOpened():
-            cam.release()
-            continue
-        cam.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
-        cam.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
-        ok = False
-        for _ in range(8):  # exposure needs a few frames to settle
-            ok, frame = cam.read()
-        if ok and float(frame.max(axis=2).astype(int).mean() - frame.min(axis=2).astype(int).mean()) > 2:
-            if spare:
-                spare.release()
+            cam = cv2.VideoCapture(i, cv2.CAP_DSHOW)
+        if cam.isOpened() and all(cam.read()[0] for _ in range(3)):  # exposure needs a few frames to settle
             return cam
-        if ok and spare is None:
-            spare = cam
-        else:
-            cam.release()
-    if spare is None:
-        raise OSError("no working camera, or another app is using it")
-    return spare
+        cam.release()
+    raise OSError("no working camera, or another app is using it. If its picture is on the screen, look at the window instead")
+
+
+def camera_app(hwnd: int) -> bool:
+    return control.title_of(hwnd).strip().lower() in ("camera", "windows camera") and \
+        control.exe_of(hwnd) in ("applicationframehost", "windowscamera")
 
 
 def webcam() -> str:
@@ -176,7 +242,7 @@ def webcam() -> str:
     with _camera_lock:
         cam = _open_camera()
         try:
-            frames = [f for ok, f in (cam.read() for _ in range(10)) if ok]
+            frames = [f for ok, f in (cam.read() for _ in range(5)) if ok]
         finally:
             cam.release()
     if not frames:

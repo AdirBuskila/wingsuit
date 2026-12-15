@@ -319,10 +319,17 @@ def test_a_screenshot_becomes_a_layer_without_its_paper(app, hands, tmp_path, pa
     hands.photo.shot = note(tmp_path, paper, ink)
     res = hands.run([craft("place", box=[900, 80, 600, 300], ink="#ffffff")], PHOTO)
     assert res.ok, res.error
+    assert "its writing in #ffffff" in res.done[0]  # Claude can't tell a thin white line from a gray one
     assert app.art.size == (600, 180)  # only the writing, as large as the box allows
     assert app.art.getpixel((300, 90)) == (255, 255, 255, 255)
     assert next(p for c, p in app.ran if c == "layer.copyToDocument") == {"document": 0, "name": "Screenshot", "at": [1200, 230]}
     assert (app.second, app.front) == (None, 0) and not list(app.out.iterdir())
+
+
+def test_claude_hears_that_a_screenshot_is_waiting(app, hands, tmp_path):
+    assert "screenshot" not in hands.photo.describe()
+    hands.photo.shot, hands.photo.shot_of = note(tmp_path, "white", "black"), "part of “Notes”"
+    assert "don't take it again: part of “Notes”" in hands.photo.describe()
 
 
 def test_placing_tidies_up_after_a_failure_and_needs_a_screenshot(app, hands, tmp_path):

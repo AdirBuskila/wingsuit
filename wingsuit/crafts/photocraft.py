@@ -187,7 +187,7 @@ A new layer appears above the active one and becomes active, so leave layer out 
 Ours: crop_ratio {width,height} centred, 1 and 1 for a square. crop_size {width,height} crops to that shape and resizes to it. \
 resize {width} or {height} or {percent} keeps the shape. \
 text {text, box:[x,y,w,h], color, font?, weight?: 100-900, above?: layer id} makes one line as large as fits in the box, centred, in front of everything unless above is given. \
-place {box:[x,y,w,h], ink?: color} adds the last screenshot (taken with act's capture step) as a layer inside box. \
+place {box:[x,y,w,h], ink?: color} adds the last screenshot as a layer inside box. Capture a new one only if none is listed as ready or the user wants another. \
 Make it big, in free space away from faces: use look first, unless the user said where it goes. \
 For writing, formulas or diagrams give ink: the paper disappears and only the lines stay, in that color. \
 undo {times}. undo_all takes back your last request. \
@@ -296,6 +296,7 @@ class PhotoCraft:
     def __init__(self) -> None:
         self.alive: Callable[[], None] = lambda: None  # raises when the user takes over
         self.shot: Path | None = None  # the last screenshot Wingsuit took
+        self.shot_of = ""  # what it shows
         self._link: Channel | None = None
         self._pid = 0
         self._settings = Path()
@@ -396,6 +397,8 @@ class PhotoCraft:
                        + ("" if r.get("visible", True) else ", hidden") + (", active" if r.get("active") else ""))
         if len(rows) > 40:
             out.append(f"and {len(rows) - 40} more")
+        if self.shot and self.shot.exists():
+            out.append(f"Last screenshot, ready for place, so don't take it again: {self.shot_of or 'a picture'}")
         return "\n".join(out)
 
     def preview(self) -> str:
@@ -606,7 +609,9 @@ class PhotoCraft:
         row = next((r for r in self._engine("layer.list", {"flat": True})["layers"] if r["name"] == "Screenshot"), None)
         if not row:
             raise CraftError("the screenshot didn't arrive, so check the picture")
-        return "added the screenshot", {"layer": row["id"]}
+        x, y, w, h = row["bounds"]
+        look = f"its writing in {params['ink']} and its paper removed" if params.get("ink") else "in its own colors"
+        return f"added the screenshot at x {x}, y {y}, {w} x {h}, {look}", {"layer": row["id"]}
 
     def _undo(self, doc, params):
         done = 0

@@ -411,9 +411,12 @@ class Hands:
         return None if step.get("whole_screen") else capture.front_window()
 
     def _do_capture(self, step, res) -> str:
+        part = any(step.get(k) is not None for k in ("id", "to_x"))
+        of = ("part of " if part else "all of ") + f"“{control.title_of(control.foreground())[:60]}”"
         path = self.photo.shot = capture.shot(self._area(step, res))
+        self.photo.shot_of = of
         self.show("Screenshot copied", None)
-        return f"screenshot copied, ready to paste; saved as {path}"
+        return f"screenshot of {of} copied, ready to paste; saved as {path}"
 
     def _do_record(self, step, res) -> str:
         s = max(1.0, min(float(step.get("seconds") or 3), 30))

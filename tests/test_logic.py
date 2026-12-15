@@ -1,0 +1,160 @@
+"""Logic that must hold without touching the real screen."""
+import pytest
+
+from wingsuit import control, reflex, safety
+from wingsuit.core import WAKE
+from wingsuit.screen import Element, Snapshot
+
+
+class FakeApps:
+    names = {"notepad", "google chrome", "chrome", "spotify", "discord", "calculator", "visual studio code"}
+
+    def find(self, name, cutoff=84):
+        return (name, "id") if name in self.names else None
+
+
+@pytest.fixture(autouse=True)
+def no_windows(monkeypatch):
+    monkeypatch.setattr(control, "find_window", lambda q, cutoff=82: {"title": "Spotify", "hwnd": 1} if q == "spotify" else None)
+
+
+def el(i, kind, name, rect=(0, 0, 50, 20), **kw):
+    return Element(i, kind, name, rect, **kw)
+
+
+def steps(text, snap=None):
+    r = reflex.parse(text, FakeApps(), snap)
+    return None if r is None else r.steps
+
+
+@pytest.mark.parametrize("said, want", [
+    ("Open Notepad.", [{"do": "open", "app": "notepad"}]),
+    ("Hey, can you open Chrome please?", [{"do": "open", "app": "chrome"}]),
+    ("Set the volume to thirty five percent.", [{"do": "volume", "level": 35}]),
+    ("Volume 30%", [{"do": "volume", "level": 30}]),
+    ("Turn it up", [{"do": "volume", "change": 10}]),
+    ("Mute.", [{"do": "volume", "mute": True}]),
+    ("unmute", [{"do": "volume", "mute": False}]),
+    ("Scroll down", [{"do": "scroll", "direction": "down", "amount": 6}]),
+    ("New tab", [{"do": "key", "keys": "ctrl+t", "times": 1}]),
+    ("Press control shift T", [{"do": "key", "keys": "ctrl+shift+t", "times": 1}]),
+    ("Press tab three times", [{"do": "key", "keys": "tab", "times": 3}]),
+    ("Go to github.com", [{"do": "url", "url": "github.com"}]),
+    ("go to github dot com", [{"do": "url", "url": "github.com"}]),
+    ("open YouTube", [{"do": "url", "url": "youtube.com"}]),
+    ("Search for best pizza in Tel Aviv", [{"do": "url", "search": "best pizza in Tel Aviv"}]),
+    ("switch to Spotify", [{"do": "switch", "app": "spotify"}]),
+    ("close this window", [{"do": "window", "op": "close"}]),
+    ("Minimize", [{"do": "window", "op": "minimize"}]),
+    ("Type Hello, world", [{"do": "type", "text": "Hello, world"}]),
+    ("type rock and roll", [{"do": "type", "text": "rock and roll"}]),
+    ("type see you soon and press enter", [{"do": "type", "text": "see you soon"}, {"do": "key", "keys": "enter"}]),
+    ("Open Notepad and type hello there", [{"do": "open", "app": "notepad"}, {"do": "type", "text": "hello there"}]),
+])
+def test_reflexes(said, want):
+    assert steps(said) == want
+
+
+@pytest.mark.parametrize("said", [
+    "Open my latest email from Dana", "type my address", "open the file I downloaded yesterday",
+    "send Dana a message saying hi", "what's on my screen", "open notepad and write a poem about rain",
+    "search my emails for the invoice", "delete this", "shut down the computer", "close the other tabs",
+    "click the second one", "buy it", "play some jazz on spotify", "open the settings and turn on dark mode",
+])
+def test_everything_else_goes_to_claude(said):
+    assert reflex.parse(said, FakeApps(), Snapshot()) is None
+
+
+def test_click_by_name_only_when_unambiguous():
+    one = Snapshot(elements=[el(0, "button", "Reply all"), el(1, "button", "Archive")])
+    assert steps("click archive", one) == [{"do": "click", "id": 1}]
+    two = Snapshot(elements=[el(0, "button", "Edit"), el(1, "button", "Edit", (200, 200, 250, 220))])
+    assert steps("click edit", two) is None
+
+
+def test_stop_and_answers():
+    assert reflex.parse("Stop!").stop
+    assert reflex.answer("Yes.") is True
+    assert reflex.answer("No, don't") is False
+    assert reflex.answer("yesterday") is None
+    assert reflex.answer("no wait that is wrong") is False
+
+
+def test_wake_word():
+    assert WAKE.match("Wingsuit, open Chrome").end() == 10
+    assert WAKE.match("Hey wing suit open Chrome")
+    assert not WAKE.match("I was wearing a wingsuit")
+
+
+def verdict(step, snap=None, target=None):
+    return safety.check(step, snap or Snapshot(exe="chrome"), target).kind
+
+
+@pytest.mark.parametrize("name", ["Send", "Delete", "Place your order", "Buy now", "Post", "Don’t save", "Sign out",
+                                  "Uninstall", "Submit", "Accept all", "Empty Recycle Bin"])
+def test_risky_buttons_need_a_yes(name):
+    assert verdict({"do": "click", "id": 0}, target=el(0, "button", name)) == "confirm"
+
+
+@pytest.mark.parametrize("name", ["Archive", "New chat", "Settings", "Compose", "Sendai travel guide", "Postman",
+                                  "How to delete a commit in git without losing any of the work that you did"])
+def test_ordinary_clicks_do_not(name):
+    assert verdict({"do": "click", "id": 0}, target=el(0, "button", name)) == "allow"
+
+
+def test_unreadable_click_needs_a_yes():
+    assert verdict({"do": "click", "x": 5, "y": 5}) == "confirm"
+
+
+def test_secrets_and_wallets_are_blocked():
+    assert verdict({"do": "type", "text": "x"}, target=el(0, "edit", "Email", password=True)) == "block"
+    for name in ("Password", "Card number", "CVV", "Recovery phrase"):
+        assert verdict({"do": "type", "text": "x"}, target=el(0, "edit", name)) == "block"
+    focused = Snapshot(exe="chrome", elements=[el(0, "edit", "Passcode", focused=True)])
+    assert verdict({"do": "type", "text": "x"}, focused) == "block"
+    assert verdict({"do": "click", "id": 0}, Snapshot(exe="ledger live"), el(0, "button", "Portfolio")) == "block"
+
+
+def test_enter_depends_on_where():
+    def enter(exe, name, kind="edit"):
+        return verdict({"do": "key", "keys": "enter"}, Snapshot(exe=exe, elements=[el(0, kind, name, focused=True)]))
+    assert enter("chrome", "Address and search bar") == "allow"
+    assert enter("discord", "Message @dana") == "confirm"
+    assert enter("notepad", "Text editor", "document") == "allow"
+    assert enter("windowsterminal", "PowerShell", "text") == "confirm"
+    assert verdict({"do": "key", "keys": "enter"}) == "confirm"
+    chat = Snapshot(exe="discord", elements=[el(0, "edit", "Message @dana", focused=True)])
+    assert verdict({"do": "type", "text": "hi\n"}, chat) == "confirm"
+    assert verdict({"do": "type", "text": "hi"}, chat) == "allow"
+
+
+def test_powershell_always_asks():
+    assert verdict({"do": "powershell", "text": "Get-Date"}) == "confirm"
+
+
+def test_keys():
+    assert control.parse_keys("ctrl+shift+t") == [0x11, 0x10, 0x54]
+    with pytest.raises(ValueError):
+        control.parse_keys("ctrl+banana")
+
+
+@pytest.mark.parametrize("heard, want", [
+    ("Open note pad.", [{"do": "open", "app": "notepad"}]),
+    ("Hope and Calculator.", [{"do": "open", "app": "calculator"}]),
+    ("set the volume to twenty per cent.", [{"do": "volume", "level": 20}]),
+    ("Newta.", [{"do": "key", "keys": "ctrl+t", "times": 1}]),
+    ("Newt.", [{"do": "volume", "mute": True}]),
+])
+def test_near_misses_are_understood(heard, want):
+    assert steps(heard) == want
+
+
+@pytest.mark.parametrize("heard", ["Hope and pray.", "Open my note pad file.", "Close tap.", "Delete tab."])
+def test_second_hearing_does_not_guess(heard):
+    assert steps(heard) is None
+
+
+@pytest.mark.parametrize("said, button", [("Click 7.", "Seven"), ("Click seven.", "7"), ("Flick seven.", "Seven")])
+def test_numbers_match_buttons_either_way(said, button):
+    snap = Snapshot(title="Calc", elements=[el(1, "button", "Eight"), el(2, "button", button)])
+    assert steps(said, snap) == [{"do": "click", "id": 2}]

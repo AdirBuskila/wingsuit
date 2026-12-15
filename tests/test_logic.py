@@ -168,3 +168,55 @@ def test_numbers_match_buttons_either_way(said, button):
 def test_games_played_without_claude(said, title, want):
     r = reflex.parse(said, FakeApps(), Snapshot(1, title, "chrome", []))
     assert (r.steps[0]["do"] if r else None) == want
+
+
+@pytest.mark.parametrize("said, want", [
+    ("crop this to a square and export it as PNG", [("crop_ratio", {"width": 1, "height": 1}), ("export", {"format": "png"})]),
+    ("Crop this to a square, and export it as a P.N.G.", [("crop_ratio", {"width": 1, "height": 1}), ("export", {"format": "png"})]),
+    ("remove the background, make it square, export as PNG to my desktop",
+     [("layer.removeBackground", {}), ("crop_ratio", {"width": 1, "height": 1}), ("export", {"format": "png", "place": "desktop"})]),
+    ("Crop it to sixteen by nine.", [("crop_ratio", {"width": 16, "height": 9})]),
+    ("crop to 1080 by 1350", [("crop_size", {"width": 1080, "height": 1350})]),
+    ("crop to the selection", [("image.crop", {})]),
+    ("resize it to ten eighty wide", [("resize", {"width": 1080})]),
+    ("resize this to 1,200 pixels tall", [("resize", {"height": 1200})]),
+    ("make it fifty percent", [("resize", {"percent": 50})]),
+    ("make it half the size", [("resize", {"percent": 50})]),
+    ("rotate it to the left", [("image.imageRotation.90ccw", {})]),
+    ("turn it upside down", [("image.imageRotation.180", {})]),
+    ("flip it", [("image.imageRotation.flipCanvasHorizontal", {})]),
+    ("flip it vertically", [("image.imageRotation.flipCanvasVertical", {})]),
+    ("make it black and white and rotate it right", [("image.adjustments.desaturate", {}), ("image.imageRotation.90cw", {})]),
+    ("undo", [("undo", {"times": 1})]),
+    ("undo three times", [("undo", {"times": 3})]),
+    ("undo all of that", [("undo_all", {})]),
+    ("redo", [("edit.redo", {})]),
+    ("invert the colors", [("image.adjustments.invert", {})]),
+    ("fix the contrast", [("image.autoContrast", {})]),
+    ("auto tone", [("image.autoTone", {})]),
+    ("select the sky", [("select.sky", {})]),
+    ("deselect everything", [("select.deselect", {})]),
+    ("fix the colors", [("image.autoColor", {})]),
+    ("trim the edges", [("image.trim", {})]),
+    ("select the subject", [("select.subject", {})]),
+    ("save it as a JPEG on the desktop", [("export", {"format": "jpg", "place": "desktop"})]),
+])
+def test_photo_phrases(said, want):
+    got = reflex.parse(said, exe="photocraft").steps
+    assert [(s["command"], s["params"]) for s in got] == want
+    assert all(s["do"] == "craft" for s in got)
+
+
+@pytest.mark.parametrize("said", [
+    "crop out the man on the left", "make it square and then make it pop", "rotate the text", "flip to the next page",
+    "make it warmer", "export the layers as png", "crop it to my face", "remove the background noise", "undo the crop but keep the text",
+    "resize the logo to 200 wide", "fix the colors of the sky", "select the subject's face", "undo the last thing I painted", "invert the selection and delete it",
+])
+def test_photo_sentences_that_need_claude(said):
+    assert reflex.parse(said, exe="photocraft") is None
+
+
+def test_photo_phrases_only_count_in_photocraft():
+    assert reflex.parse("crop this to a square", exe="chrome") is None
+    assert reflex.parse("undo", exe="notepad").steps[0]["do"] == "key"
+    assert reflex.parse("scroll down", exe="photocraft").steps[0]["do"] == "scroll"

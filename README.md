@@ -76,6 +76,35 @@ Simple commands work right away, offline, with no account. For everything else, 
 - "Solve this Sudoku." It reads the board, solves it and fills it in on your PC, with no AI call when the whole board is in view.
 - "From now on, every time I snap my fingers, hit send."
 
+## Edit photos by voice, with ArtCraft
+
+[PhotoCraft](https://github.com/storytold/photocraft) is the free, open-source photo editor from the ArtCraft suite. Wingsuit drives it through PhotoCraft's own commands, so nothing gets clicked and you watch the edits happen in your open picture.
+
+**Set it up once:**
+
+1. Install PhotoCraft from its [releases page](https://github.com/storytold/photocraft/releases). Wingsuit is tested with **0.24.6**. The project moves fast, so other versions may differ.
+2. Open PhotoCraft once, then close it.
+3. Right-click the flyer, choose **Connect PhotoCraft…** and say yes. This changes one setting in PhotoCraft and keeps a backup. While PhotoCraft is open, programs running under your Windows account can then control it. The same menu disconnects it.
+4. Open a photo in PhotoCraft, hold right Ctrl and talk.
+
+**Instant, with no AI,** while PhotoCraft is in front:
+
+- "Crop this to a square and export it as PNG."
+- "Remove the background, make it square, export as PNG to my desktop."
+- "Crop to 16 by 9" · "resize it to 1080 wide" · "make it 50 percent" · "rotate it left" · "flip it" · "make it black and white" · "fix the colors" · "trim the edges" · "select the subject"
+- "Undo" · "undo three times" · "undo all of that", which takes back your whole last request
+
+**With Claude:**
+
+- "Turn this into a YouTube cover with the title Slow Mornings, in warm sunset colors."
+- "Export it for Instagram, a story and a YouTube thumbnail."
+- "Make it warmer and a bit punchier."
+- "Take a screenshot of just the formula." Then: "Put that in PhotoCraft in the top right corner, in white like chalk."
+
+**Your files are safe by default.** An export is always a new file, next to the original unless you name a place. Replacing a file, saving over the original, deleting or flattening layers and closing a picture all ask first. Commands that nobody has reviewed are refused.
+
+Good to know: PhotoCraft's background removal works well on objects with a clear outline, and poorly on fur, hair and portraits. Very large photos can be too much for its heavier filters.
+
 ## The flyer
 
 The little flyer at the top of the screen is the whole interface. Its wings move with your voice, and it flies to whatever it's clicking, so you always see what's about to happen. Drag it wherever you like.

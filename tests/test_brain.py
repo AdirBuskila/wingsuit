@@ -144,3 +144,53 @@ def test_only_puzzles_get_thinking():
     from wingsuit.brain import _PUZZLE, _SUDOKU
     assert _SUDOKU.search("Solve this Seduku for me.") and _PUZZLE.search("Solve this riddle.") and _PUZZLE.search("work out the answer")
     assert not _PUZZLE.search("Play this game for me.") and not _PUZZLE.search("open the email from Dana")
+
+
+def slow_claude(monkeypatch, seconds):
+    """Stands in for the anthropic library while it is still connecting."""
+    made = []
+
+    class Client(FakeClaude):
+        def __init__(self, **kw):
+            super().__init__(msg(text("Four.")))
+            made.append(self)
+
+        async def create(self, **kw):
+            await asyncio.sleep(seconds)
+    monkeypatch.setitem(__import__("sys").modules, "anthropic", NS(AsyncAnthropic=Client))
+    monkeypatch.setattr("wingsuit.brain.saved_key", lambda: "test")
+    return made
+
+
+def test_a_request_during_startup_waits_and_connects_only_once(monkeypatch):
+    made = slow_claude(monkeypatch, 0.5)
+    b = brain(None)
+    threading.Thread(target=b.start, daemon=True).start()
+    time.sleep(0.1)
+    assert not b.connected.is_set()  # so the app does not say it is ready yet
+    assert b.ask("two plus two", SNAP).text == "Four." and b.connected.is_set() and len(made) == 1
+
+
+def test_stopping_works_while_claude_is_still_connecting(monkeypatch):
+    slow_claude(monkeypatch, 3)
+    b = brain(None)
+    threading.Thread(target=b.start, daemon=True).start()
+    time.sleep(0.1)
+    threading.Timer(0.2, b.hands.abort.set).start()
+    t = time.perf_counter()
+    assert b.ask("two plus two", SNAP).stopped and time.perf_counter() - t < 1
+
+
+def test_the_app_says_ready_only_once_claude_is_connected(monkeypatch):
+    from wingsuit import app, audio
+    slow_claude(monkeypatch, 2.5)
+    for name in ("Voice", "Recognizer", "Ears"):
+        monkeypatch.setattr(audio, name, lambda *a, **k: NS(start=lambda: None))
+    b, shown = brain(None), []
+    me = NS(cfg={"voice": "", "speak": False, "hands_free": False}, _speaking=None, _partial=None, _final=None, _hotkey=lambda: None,
+            bus=NS(level=NS(emit=None), ui=NS(emit=lambda s, t, *a: shown.append((t, b.connected.is_set())))),
+            pilot=NS(brain=b, busy=threading.Event(), rule=""), snaps=None)
+    threading.Thread(target=b.start, daemon=True).start()
+    time.sleep(0.1)
+    app.App._load(me)
+    assert [t.split(",")[0].split(".")[0] for t, _ in shown] == ["Almost ready", "Ready"] and shown[-1][1]

@@ -12,7 +12,7 @@ from urllib.parse import quote_plus
 
 from rapidfuzz import fuzz
 
-from . import control
+from . import control, crafts
 from .screen import Snapshot
 
 
@@ -105,10 +105,13 @@ _SOUNDS_LIKE = {"newt": "mute", "mut": "mute", "newta": "new tab", "newtown": "n
 _HARMLESS = ("new tab", "maximize", "minimize", "scroll down", "scroll up", "volume up", "volume down")
 
 
-def parse(text: str, apps=None, snap: Snapshot | None = None) -> Reflex | None:
+def parse(text: str, apps=None, snap: Snapshot | None = None, exe: str = "") -> Reflex | None:
+    """exe is the program in front, for callers that have not read the screen yet."""
     t = re.sub(r"\bper cent\b", "percent", normalize(text))
     if not t:
         return None
+    if steps := crafts.parse(text, exe or (snap.exe if snap else "")):
+        return Reflex(steps)
     return _game(t.lower(), snap) or _parse(t, apps, snap) or _second_hearing(t.lower(), apps, snap)
 
 

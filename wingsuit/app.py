@@ -11,15 +11,18 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QIcon
-from PySide6.QtWidgets import QApplication, QInputDialog, QLineEdit, QMenu, QSystemTrayIcon
+from PySide6.QtWidgets import QApplication, QInputDialog, QLineEdit, QMenu, QMessageBox, QSystemTrayIcon
 
 from . import control
 from .brain import save_key
+from .crafts import photocraft
+from .crafts.channel import CraftError
 from .core import MODELS, Pilot, _explain, load_config, save_config
 from .control import TALK_KEY
 from .overlay import Card, Glow, Pill, Veil
 from .snaps import Snaps
 
+CONNECT_SECONDS = 40  # then say so, and let simple commands work without Claude
 LIVE_SILENCE = 120  # seconds without a word before live mode ends by itself
 
 
@@ -83,7 +86,14 @@ class App:
             self.bus.ui.emit("error", f"Can't use the microphone: {e}", 10.0, None)
             return
         threading.Thread(target=self._hotkey, name="hotkey", daemon=True).start()
-        self.bus.ui.emit("done", "Ready. Hold right Ctrl and talk, or tap it twice to go live.", 4.0, None)
+        # The first start after a while reads Claude's library from a cold disk, which can take many seconds.
+        brain = self.pilot.brain
+        if not brain.connected.wait(1):
+            self.bus.ui.emit("thinking", "Almost ready, connecting to Claude", 0.0, None)
+            brain.connected.wait(CONNECT_SECONDS)
+        if not self.pilot.busy.is_set():  # a simple command given early keeps its own message
+            late = "" if brain.connected.is_set() else " Claude is still connecting."
+            self.bus.ui.emit("done", f"Ready. Hold right Ctrl and talk, or tap it twice to go live.{late}", 4.0, None)
         print("ready", flush=True)
 
     def _tray(self) -> None:
@@ -96,11 +106,15 @@ class App:
         act_type.triggered.connect(self._type_command)
         act_key = QAction("Claude API key…", self.menu)
         act_key.triggered.connect(self._set_key)
+        self.act_photo = QAction("", self.menu)
+        self.act_photo.triggered.connect(self._connect_photo)
         self.act_cost = QAction("", self.menu, enabled=False)
         self.menu.aboutToShow.connect(lambda: self.act_cost.setText(f"Claude this month: about ${self.pilot.spent():.2f}"))
+        self.menu.aboutToShow.connect(lambda: self.act_photo.setText(
+            "Disconnect PhotoCraft" if photocraft.connected() else "Connect PhotoCraft…"))
         act_quit = QAction("Quit Wingsuit", self.menu)
         act_quit.triggered.connect(self.quit)
-        self.menu.addActions([act_type, self.act_free, act_speak, act_key, self.act_cost])
+        self.menu.addActions([act_type, self.act_free, act_speak, act_key, self.act_photo, self.act_cost])
         self.menu.addSeparator()
         self.menu.addAction(act_quit)
         self.tray = QSystemTrayIcon(_icon())
@@ -186,6 +200,22 @@ class App:
             bad = self.pilot.brain.problem
             self.bus.ui.emit("error" if bad else "done", _explain(bad) if bad else "Claude is connected", 6.0, None)
         threading.Thread(target=connect, daemon=True).start()
+
+    def _connect_photo(self) -> None:
+        on = not photocraft.connected()
+        if on:
+            box = QMessageBox(QMessageBox.Question, "Wingsuit", "Let Wingsuit edit photos in PhotoCraft?", QMessageBox.Yes | QMessageBox.No,
+                              flags=Qt.WindowStaysOnTopHint)
+            box.setInformativeText(
+                "This changes one setting in PhotoCraft (connectAgents) and keeps a backup of its settings file.\n\n"
+                "While PhotoCraft is open, programs running under your Windows account will then be able to control it. "
+                "You can undo this from the same menu.")
+            if box.exec() != QMessageBox.Yes:
+                return
+        try:
+            self.pill.set("done", photocraft.connect(on), 6)
+        except CraftError as e:
+            self.pill.set("error", str(e), 7)
 
     def _type_command(self) -> None:
         target = next((w["hwnd"] for w in control.windows() if not w["min"]), 0)

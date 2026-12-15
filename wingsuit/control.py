@@ -293,18 +293,21 @@ kernel32.QueryFullProcessImageNameW.argtypes = [W.HANDLE, W.DWORD, W.LPWSTR, C.P
 kernel32.CloseHandle.argtypes = [W.HANDLE]
 
 
-def exe_of(hwnd: int) -> str:
-    """Lower-case program name without .exe, or '' when Windows will not say."""
-    h = kernel32.OpenProcess(0x1000, False, pid_of(hwnd))
+def path_of(pid: int) -> str:
+    """Full path of a running program, or '' when Windows will not say."""
+    h = kernel32.OpenProcess(0x1000, False, pid)
     if not h:
         return ""
     try:
         buf, n = C.create_unicode_buffer(520), W.DWORD(520)
-        if not kernel32.QueryFullProcessImageNameW(h, 0, buf, C.byref(n)):
-            return ""
-        return Path(buf.value).stem.lower()
+        return buf.value if kernel32.QueryFullProcessImageNameW(h, 0, buf, C.byref(n)) else ""
     finally:
         kernel32.CloseHandle(h)
+
+
+def exe_of(hwnd: int) -> str:
+    """Lower-case program name without .exe, or '' when Windows will not say."""
+    return Path(path_of(pid_of(hwnd))).stem.lower()
 
 
 def _cloaked(hwnd: int) -> bool:

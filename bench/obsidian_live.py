@@ -9,6 +9,13 @@ from wingsuit.actions import Hands
 from wingsuit.screen import Element, Snapshot
 
 sys.stdout.reconfigure(encoding="utf-8")
+def turn(*words):
+    """Several sessions may share this desktop: .claude/desktop.py in the main checkout says whose turn it is. Without it, go ahead."""
+    git = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], capture_output=True, text=True, cwd=Path(__file__).parent).stdout.strip()
+    script = Path(git).parent / ".claude" / "desktop.py"
+    return not git or not script.exists() or subprocess.run([sys.executable, str(script), *words]).returncode == 0
+
+if not turn("take", "obsidian", "bench/obsidian_live.py", "5"): sys.exit(1)
 REAL, HOME = obsidian.REGISTRY, Path(tempfile.mkdtemp(prefix="wsnotes"))
 VAULT, PROFILE = HOME / "wingsuit-test", HOME / "profile"
 shutil.copytree(Path(__file__).parent.parent / "tests" / "data" / "vault", VAULT); PROFILE.mkdir()
@@ -202,8 +209,25 @@ def more():
     notes.wanted = "wingsuit-test"; r, _ = do(op="create", title="Chosen", text="x"); check("a vault from the settings wins", (VAULT / "Wingsuit/Chosen.md").exists(), f"{r.done} {r.error}")
     time.sleep(1); check("and its window comes to the front", "wingsuit-test" in control.title_of(control.foreground()), control.title_of(control.foreground())[:40] if "wingsuit" in control.title_of(control.foreground()) else "another window")
 
-app = subprocess.Popen([str(APP), f"--user-data-dir={PROFILE}"], stdout=-3, stderr=-3)
+def close():
+    """Ends only the Obsidian that runs on this test profile, and frees the turn once it is gone."""
+    find = f"Get-CimInstance Win32_Process -Filter \"Name='Obsidian.exe'\" | Where-Object {{ $_.CommandLine -like '*{HOME.name}*' }} | ForEach-Object {{ $_.ProcessId }}"
+    for _ in range(10):
+        left = subprocess.run(["powershell", "-NoProfile", "-Command", find], capture_output=True, text=True).stdout.split()
+        if not left: break
+        for pid in left: subprocess.run(["taskkill", "/PID", pid, "/F"], capture_output=True)
+        time.sleep(.5)
+    for _ in range(20):
+        shutil.rmtree(HOME, ignore_errors=True)
+        if not HOME.exists(): break
+        time.sleep(.5)
+    print("test Obsidian closed" if not left else f"STILL OPEN: {left}", "" if not HOME.exists() else f"left behind: {HOME}", flush=True)
+    if not left: turn("free", "obsidian")
+
+def too_long(): print("FAIL stopped after 4 minutes", flush=True); close(); os._exit(1)
+limit = threading.Timer(240, too_long); limit.daemon = True; limit.start()  # ends before the turn does
 try:
+    app = subprocess.Popen([str(APP), f"--user-data-dir={PROFILE}"], stdout=-3, stderr=-3)
     for _ in range(40):
         time.sleep(.5)
         try:
@@ -211,8 +235,4 @@ try:
         except obsidian.NoteError: pass
     (claude if "claude" in sys.argv else voice if "voice" in sys.argv else more if "more" in sys.argv else stage)()
 finally:
-    print(f"{sum(results)}/{len(results)} passed"); subprocess.run(["taskkill", "/PID", str(app.pid), "/T", "/F"], capture_output=True)
-    for _ in range(20):
-        time.sleep(.5); shutil.rmtree(HOME, ignore_errors=True)
-        if not HOME.exists(): break
-    else: print("left behind:", HOME)
+    limit.cancel(); print(f"{sum(results)}/{len(results)} passed"); close()

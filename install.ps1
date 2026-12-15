@@ -54,9 +54,9 @@ if (-not (Test-Path $python)) {
     } else {
         $found = $null
         if (Get-Command py -ErrorAction SilentlyContinue) {
-            $found = '3.13', '3.12', '3.11' | Where-Object { (& py -0 2>$null) -match [regex]::Escape($_) } | Select-Object -First 1
+            $found = '3.13', '3.12' | Where-Object { (& py -0 2>$null) -match [regex]::Escape($_) } | Select-Object -First 1
         }
-        if (-not $found) { throw 'Wingsuit needs Python 3.11 to 3.13. Install it with: winget install Python.Python.3.13  Then run this again.' }
+        if (-not $found) { throw 'Wingsuit needs Python 3.12 or 3.13. Install it with: winget install Python.Python.3.13  Then run this again.' }
         Invoke-Step "Creating a private Python $found" { & py "-$found" -m venv $venv }
     }
 }

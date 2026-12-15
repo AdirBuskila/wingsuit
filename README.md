@@ -51,7 +51,7 @@ About 90 ms of each is a deliberate wait, so your last word isn't clipped. These
 
 ## Install
 
-Windows 10 or 11, with Python 3.11 to 3.13 or [uv](https://docs.astral.sh/uv/). No administrator rights.
+Windows 10 or 11, with Python 3.12 or 3.13 or [uv](https://docs.astral.sh/uv/). No administrator rights.
 
 ```powershell
 git clone https://github.com/AdirBuskila/wingsuit

@@ -138,3 +138,9 @@ def test_long_conversations_start_over():
 def test_refusal_is_reported():
     b = brain(FakeClaude(msg(stop="refusal")))
     assert "declined" in b.ask("x", SNAP).error
+
+
+def test_only_puzzles_get_thinking():
+    from wingsuit.brain import _PUZZLE
+    assert _PUZZLE.search("Solve this Seduku for me.") and _PUZZLE.search("work out the answer")
+    assert not _PUZZLE.search("Play this game for me.") and not _PUZZLE.search("open the email from Dana")

@@ -291,6 +291,7 @@ class Pilot:
                 self.ui("error", res.error.split("failed: ", 1)[-1].capitalize(), 4)
             return
         self.last["path"] = "claude"
+        live = self.live and not info.get("held")  # words said while holding the key are always meant for us
         self.ui("thinking", text)
         # Asking for a reply approves opening one. Sending it is a separate question.
         before, when = self._asked
@@ -299,7 +300,7 @@ class Pilot:
         said = {w.lower() for w in re.findall(r"reply|forward|share", near, re.I)}
         self.hands.drafts = re.compile(f"(?:{'|'.join(said)})(?: all)?", re.I) if said else None
         try:
-            reply = self.brain.ask(text, snap, self.live)
+            reply = self.brain.ask(text, snap, live)
         finally:
             self.hands.drafts = None
         self.last.update(ms=round((time.perf_counter() - t0) * 1000), first_action_ms=reply.first_action_ms,
@@ -313,7 +314,7 @@ class Pilot:
             self.speak("I couldn't do that.")
             return
         if reply.text.strip(" .!\"").lower() == "ignore":
-            self.ui("idle", "")
+            self.ui("idle", "") if live else self.ui("done", "Say that again?", 3)
             return
         self.ui("done", reply.text or "Done", min(12, 2.5 + len(reply.text) / 22))
         self.speak(reply.text)

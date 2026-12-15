@@ -56,6 +56,8 @@ def camera():
 def game():
     show("game"); score = lambda: next((e.name for e in front().elements if e.name.startswith("Score")), "")
     ask("Play this game for me for about ten seconds.", steer=[(5, "Go faster, as fast as you possibly can.")]); check("played the game", int(score().split()[1].strip(",")) > 100, score())
+def sudoku():
+    show("sudoku"); ask("Solve this Sudoku for me.", limit=150); check("solved", title().startswith("Sudoku solved"), title())
 def orb():
     show("orb"); text = lambda: (front().writing or (0, ""))[1]
     ask("Make the orb red and blue, and have it rotate across different axes."); check("code changed", "270 10% 85%" not in text() and "function tilt" in text(), text()[180:420].replace("\n", " "))
@@ -63,12 +65,12 @@ def orb():
 
 try:
     time.sleep(4); print("connected:", pilot.brain.problem or "yes")
-    for case in (mail, combo, camera, game, orb):
+    for case in (mail, combo, camera, game, orb, sudoku):
         if not only or case.__name__ in only:
             print("==", case.__name__)
             try: case()
             except Exception as e: check(case.__name__, False, f"{type(e).__name__}: {e}")
 finally:
     for w in control.windows():
-        if w["exe"] == "msedge" and w["title"].split(" - ")[0] in ("Mail", "Trail Guide", "2048", "Orb Studio"): control.window_op("close", w["hwnd"])
+        if w["exe"] == "msedge" and w["title"].split(" - ")[0] in ("Mail", "Trail Guide", "2048", "Orb Studio") or w["exe"] == "msedge" and w["title"].startswith("Sudoku"): control.window_op("close", w["hwnd"])
     print(f"{sum(results)}/{len(results)} passed, ${total[0]:.4f}, asked: {asked}"); time.sleep(1); shutil.rmtree(prof, ignore_errors=True)

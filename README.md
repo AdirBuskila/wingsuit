@@ -15,7 +15,7 @@ OpenAI launched Skydive on December 14, and it's Mac-only for now. Windows users
 
 Wingsuit is the answer for the rest of us: free, open source, built for Windows. Hold **right Ctrl**, say what you want, let go. Or tap it twice and just keep talking.
 
-**Good to know first:** it understands English only, and the bigger requests use Claude through your own API key. In our tests one request cost between $0.0002 and $0.0015. The simple commands are free and need no account.
+**Good to know first:** it understands English only, and the bigger requests use Claude through your own API key. So far one request has usually cost between $0.0004 and $0.004. A whole Sudoku cost up to $0.009. The simple commands are free and need no account.
 
 ## The numbers
 
@@ -30,7 +30,7 @@ Measured on a laptop (Ryzen 9 5900HX, speech runs on the CPU), from letting go o
 | "Open Calculator" | 418 ms |
 | "Open Notepad" | 669 ms |
 
-In live mode, where you don't hold a key, add about half a second: it has to be sure you've finished talking. Requests that go to Claude took 3 to 4 seconds after the last word in the video above.
+In live mode, where you don't hold a key, add about half a second: it has to be sure you've finished talking. Requests that go to Claude took 3 to 4 seconds after the last word in the video above. Longer jobs take longer: a Sudoku took about half a minute, and one trip through a music site took the same.
 
 About 90 ms of each is a deliberate wait, so your last word isn't clipped. These are single runs: `bench/live.py` gets you your own.
 
@@ -60,6 +60,7 @@ Simple commands work right away, offline, with no account. For everything else, 
 - "Take a screenshot of the chart and attach it in a reply to Leah."
 - "Make the orb red and blue, and have it rotate."
 - "Play this game for me for about ten seconds." Then, while it plays: "Go faster."
+- "Solve this Sudoku for me."
 - "From now on, every time I snap my fingers, hit send."
 
 ## The flyer
@@ -103,7 +104,7 @@ There are no keyboard or mouse hooks, so nothing sits in the path of your own ty
 This is a very new project, so here's what to expect:
 
 - English only for now.
-- It was tested on one Windows 10 laptop, with a synthetic voice. Live mode, finger snaps and the webcam need more testing with real microphones, rooms and cameras. If one of them fails for you, that's a useful bug report.
+- It was tested on one Windows 10 laptop, mostly with a synthetic voice. Live mode, finger snaps and the webcam need more testing with real microphones, rooms and cameras. If one of them fails for you, that's a useful bug report.
 - Claude can get things wrong. In testing it sometimes needed a second try on long requests with several steps.
 - The speech model is small and fast, and it sometimes mishears short words. Wingsuit fixes the common slips ("note pad", "flick seven").
 - It can't control windows running as administrator. Windows forbids it.

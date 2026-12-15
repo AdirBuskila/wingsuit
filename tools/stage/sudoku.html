@@ -1,0 +1,16 @@
+<!doctype html><meta charset="utf-8"><title>Sudoku</title><style>
+*{box-sizing:border-box}body{margin:0;font-family:"Segoe UI",sans-serif;background:#f4f6fa;color:#14233a;text-align:center}
+header{height:560px;padding-top:180px;background:#dfe7f3}h1{font-size:54px;margin:0}
+#g{display:inline-grid;grid-template-columns:repeat(9,60px);border:3px solid #14233a;margin:30px;background:#fff}
+#g div{height:60px;line-height:60px;font-size:30px;border:1px solid #b9c4d6;cursor:pointer}#g div:nth-child(3n):not(:nth-child(9n)){border-right:3px solid #14233a}
+#g .b{border-bottom:3px solid #14233a}#g .on{background:#bfe0ff}#g .mine{color:#1b61a8}#g .bad{color:#c22}</style>
+<header><h1>Daily Sudoku</h1><p>Click a square, then press a number.</p></header><p id="s">Mistakes: 0</p><div id="g"></div><script>
+const P="530070000600195000098000060800060003400803001700020006060000280000419005000080079",A="534678912672195348198342567859761423426853791713924856961537284287419635345286179";
+const g=document.getElementById("g"),c=[];let at=null,bad=0,left=[...P].filter(x=>x=="0").length;
+[...P].forEach((v,i)=>{const d=document.createElement("div");d.textContent=v=="0"?"":v;const r=Math.floor(i/9);if(r==2||r==5)d.className="b";
+d.onclick=()=>{c.forEach(x=>x.classList.remove("on"));d.classList.add("on");at=i};g.append(d);c.push(d)});
+addEventListener("keydown",e=>{const m={ArrowLeft:-1,ArrowRight:1,ArrowUp:-9,ArrowDown:9}[e.key];if(at===null)return;
+if(m){e.preventDefault();if(at+m>=0&&at+m<81&&!(m==1&&at%9==8)&&!(m==-1&&at%9==0))c[at+m].onclick();return}
+if(!/^[1-9]$/.test(e.key)||P[at]!="0"||c[at].textContent==A[at])return;c[at].textContent=e.key;c[at].classList.add("mine");
+if(e.key==A[at]){left--;c[at].classList.remove("bad")}else{bad++;c[at].classList.add("bad")}
+document.getElementById("s").textContent="Mistakes: "+bad;document.title=left?"Sudoku":"Sudoku solved, "+bad+" mistakes"});</script>

@@ -57,8 +57,10 @@ class Hands:
                 self._alive()
                 try:
                     do = step.get("do")
-                    if do in ("open", "switch", "window") and not step.get("app") and step.get("title"):
-                        step = dict(step, app=step["title"])
+                    if do in ("open", "switch", "window") and not step.get("app"):
+                        # Claude sometimes puts the name in a neighbouring field.
+                        name = next((step[k] for k in ("title", "window", "name", "text", "search") if step.get(k)), "")
+                        step = dict(step, app=str(name))
                     if do not in STEPS:
                         raise StepError(f"unknown action {do!r}")
                     res.done.append(getattr(self, f"_do_{do}")(step, res))
@@ -185,9 +187,10 @@ class Hands:
         if step.get("replace"):
             control.press("ctrl+a")
         if step.get("paste"):
-            capture.text_to_clipboard(text)
-            control.press("ctrl+v")
-            self._pause(0.1)
+            with capture.borrowed_clipboard():
+                capture.text_to_clipboard(text)
+                control.press("ctrl+v")
+                self._pause(0.1)
         else:
             control.type_text(text, self.abort, soft)
         self._alive()

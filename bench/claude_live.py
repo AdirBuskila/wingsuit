@@ -11,7 +11,8 @@ stage, only = Path(sys.argv[1]).resolve(), sys.argv[2:]
 cards, asked = [], []
 def ui(state, text="", hold=0.0, at=None):
     if state == "card": cards.append((at, text))
-    if state == "confirm": asked.append(text); threading.Timer(.2, lambda: pilot.answer(False)).start()
+    if state == "confirm":
+        s = Eyes().snapshot(False); print("     ASKED", text, "| front", s.exe, s.title, "| focus", s.focused and (s.focused.kind, s.focused.name, s.focused.multiline)); asked.append(text); threading.Timer(.2, lambda: pilot.answer(False)).start()
 _run = None
 def spy(steps, snap=None, *a):
     res = _run(steps, snap, *a)

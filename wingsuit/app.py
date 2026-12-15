@@ -17,7 +17,7 @@ from . import control
 from .brain import save_key
 from .core import MODELS, Pilot, _explain, load_config, save_config
 from .control import TALK_KEY
-from .overlay import Card, Glow, Pill
+from .overlay import Card, Glow, Pill, Veil
 from .snaps import Snaps
 
 LIVE_SILENCE = 120  # seconds without a word before live mode ends by itself
@@ -41,6 +41,7 @@ class App:
         self.cfg = load_config()
         self.bus = Bus()
         self.pill, self.glow, self.card = Pill(), Glow(), Card()
+        control.veil = Veil((self.pill, self.pill.flyer, self.glow, self.card))
         self.last_word = 0.0
         self.pill.hands_free = self.cfg["hands_free"]
         self.ears = self.voice = None

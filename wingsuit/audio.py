@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import collections
 import queue
+import re
 import threading
 import time
 from pathlib import Path
@@ -38,6 +39,16 @@ class Recognizer:
 
 def _rms(x: np.ndarray) -> float:
     return float(np.sqrt(np.mean(x * x))) if len(x) else 0.0
+
+
+def more_to_come(text: str) -> float:
+    """Seconds to wait after a pause. Short commands run at once; a long sentence, or one that
+    stops halfway, is often followed by another that belongs to it."""
+    words = re.findall(r"[a-z']+", text.lower())
+    return 0.65 if len(words) >= 10 or (len(words) > 2 and words[-1] in _DANGLING) else 0.0
+
+
+_DANGLING = {"and", "then", "to", "the", "a", "an", "of", "with", "or", "but", "so", "my", "in", "for", "because", "um", "uh"}
 
 
 class Ears:
@@ -157,6 +168,7 @@ class Ears:
         cfg.sample_rate = RATE
         vad = sherpa_onnx.VoiceActivityDetector(cfg, buffer_size_in_seconds=60)
         talking, active = False, False
+        wait: float | None = None  # seconds of silence left before the sentence counts as finished
         while True:
             block = self._q.get()
             self._pre.append(block)
@@ -176,16 +188,21 @@ class Ears:
                     if talking and not held:
                         with self._lock:
                             self._reset([])
-                talking = False
+                talking, wait = False, None
                 continue
             active = True
             vad.accept_waveform(block)
+            if vad.is_speech_detected():
+                wait = None
             if vad.is_speech_detected() and not talking:
                 talking = True
                 with self._lock:
                     self._reset(list(self._pre))
             elif talking and not vad.is_speech_detected():
-                talking = False
+                wait = more_to_come(self._partial[0]) if wait is None else wait - len(block) / RATE
+                if wait > 0:
+                    continue
+                talking, wait = False, None
                 while not vad.empty():
                     vad.pop()
                 with self._lock:

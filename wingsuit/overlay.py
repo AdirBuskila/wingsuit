@@ -9,9 +9,10 @@ from __future__ import annotations
 import ctypes
 import math
 import os
+import threading
 import time
 
-from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QObject, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QGuiApplication, QLinearGradient, QPainter, QPainterPath, QPen, QRadialGradient
 from PySide6.QtWidgets import QWidget
 
@@ -24,6 +25,26 @@ BASE = (Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool | Qt.WindowDo
 def _hide_from_capture(w: QWidget) -> None:
     if not os.environ.get("WINGSUIT_SHOW_IN_CAPTURE"):
         ctypes.windll.user32.SetWindowDisplayAffinity(int(w.winId()), 0x11)
+
+
+class Veil(QObject):
+    """Makes the overlay clear from any thread, and waits until it is."""
+    _ask = Signal(bool, object)
+
+    def __init__(self, widgets) -> None:
+        super().__init__()
+        self.widgets = widgets
+        self._ask.connect(self._set, Qt.QueuedConnection)
+
+    def __call__(self, on: bool) -> None:
+        done = threading.Event()
+        self._ask.emit(on, done)
+        done.wait(0.25)
+
+    def _set(self, on: bool, done) -> None:
+        for w in self.widgets:
+            w.setWindowOpacity(0.0 if on else 1.0)
+        done.set()
 
 
 class Flyer(QWidget):
@@ -48,7 +69,7 @@ class Flyer(QWidget):
         self.resize(self.BOX, self.BOX)
         self.state, self.live, self.level = "idle", False, 0.0
         g = QGuiApplication.primaryScreen().availableGeometry()
-        self.perch = QPointF(g.center().x(), g.top() + 46)
+        self.perch = QPointF(g.center().x(), g.top() + 58)
         self.at, self.speed = QPointF(g.center().x(), g.top() - 90), QPointF(0, 0)  # drops in from above
         self.target: QPointF | None = None
         self.leave_at = 0.0
@@ -300,8 +321,9 @@ class Pill(QWidget):
         if shown:
             gw, gh = self._goal()
             snap = 1.0 if self.fade < 0.35 else 0.34  # appear at the right size, then stretch
-            self.w_now += (gw - self.w_now) * snap
-            self.h_now += (gh - self.h_now) * snap
+            # Grow at once so words are never cut off, and shrink smoothly.
+            self.w_now = max(gw, self.w_now + (gw - self.w_now) * snap)
+            self.h_now = max(gh, self.h_now + (gh - self.h_now) * snap)
         self.update()
         if not shown and self.fade < 0.02:
             self.fade = 0.0

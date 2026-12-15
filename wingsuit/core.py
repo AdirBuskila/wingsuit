@@ -75,6 +75,7 @@ class Pilot:
         self._snap_ready = threading.Event()
         self._peek = threading.Event()
         self.last: dict = {}
+        self._asked = ("", -1e9)  # the last request to Claude, and when
         for fn in (self._work, self._peeker, self._brakes, self.brain.start, self._index_apps):
             threading.Thread(target=fn, name=fn.__name__, daemon=True).start()
 
@@ -292,7 +293,10 @@ class Pilot:
         self.last["path"] = "claude"
         self.ui("thinking", text)
         # Asking for a reply approves opening one. Sending it is a separate question.
-        said = {w.lower() for w in re.findall(r"reply|forward|share", text, re.I)}
+        before, when = self._asked
+        near = f"{before} {text}" if time.monotonic() - when < 45 else text  # "tell her six days" goes on from it
+        self._asked = (text, time.monotonic())
+        said = {w.lower() for w in re.findall(r"reply|forward|share", near, re.I)}
         self.hands.drafts = re.compile(f"(?:{'|'.join(said)})(?: all)?", re.I) if said else None
         try:
             reply = self.brain.ask(text, snap, self.live)

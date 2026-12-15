@@ -79,6 +79,8 @@ def check(step: dict, snap: Snapshot, target: Element | None) -> Verdict:
         keys = str(step.get("keys", "")).lower().replace(" ", "").split("+")
         last, focused = keys[-1], snap.focused
         if last in ("enter", "return"):
+            if "shift" in keys and "ctrl" not in keys and soft_breaks(snap, focused):
+                return OK
             return _enter(snap, focused, "")
         if last in ("delete", "del") and (exe == "explorer" or "shift" in keys):
             return Verdict(CONFIRM, "Delete the selected item")

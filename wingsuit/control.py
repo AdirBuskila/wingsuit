@@ -4,6 +4,7 @@ Nothing here decides whether an action is allowed; see safety.py and actions.py.
 """
 from __future__ import annotations
 
+import contextlib
 import ctypes as C
 import json
 import os
@@ -13,6 +14,7 @@ import threading
 import time
 from ctypes import wintypes as W
 from pathlib import Path
+from typing import Callable
 
 from rapidfuzz import fuzz, process as rf
 
@@ -156,6 +158,22 @@ class Pointer:
 
 
 pointer = Pointer()
+
+
+veil: Callable[[bool], None] = lambda on: None  # set by the app: makes its overlay clear, or not
+
+
+@contextlib.contextmanager
+def unseen():
+    """Keeps Wingsuit's own overlay out of a still picture. Windows 10 can't exclude see-through
+    windows from capture, so they turn fully clear for a frame or two."""
+    veil(True)
+    try:
+        C.windll.dwmapi.DwmFlush()
+        C.windll.dwmapi.DwmFlush()
+        yield
+    finally:
+        veil(False)
 
 
 def cursor() -> tuple[int, int]:

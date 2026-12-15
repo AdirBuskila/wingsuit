@@ -121,6 +121,8 @@ def test_line_breaks_in_a_message_never_send_it():
     web = Snapshot(exe="chrome", elements=[box])
     assert safety.check(step, web, None).kind == safety.ALLOW
     assert safety.check({"do": "key", "keys": "enter"}, web, None).kind == safety.CONFIRM
+    assert safety.check({"do": "key", "keys": "shift+enter"}, web, None).kind == safety.ALLOW
+    assert safety.check({"do": "key", "keys": "ctrl+shift+enter"}, web, None).kind == safety.CONFIRM
     assert safety.check(step, Snapshot(exe="powershell", title="t", elements=[box]), None).kind == safety.CONFIRM
 
 
@@ -172,3 +174,11 @@ def test_camera_needs_the_users_own_words(monkeypatch, said, asks):
     b.hands.show = lambda *a: None
     b.ask(said, SNAP)
     assert bool(asked) == asks
+
+
+def test_long_sentences_get_time_for_another_one():
+    from wingsuit.audio import more_to_come
+    for quick in ("", "Stop.", "Open Notepad.", "Switch to trail guide.", "Close the card."):
+        assert more_to_come(quick) == 0
+    assert more_to_come("Take a screenshot of the chart and attach it in a reply to Leah's email.") > 0
+    assert more_to_come("Open my mail and") > 0

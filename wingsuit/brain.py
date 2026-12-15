@@ -50,7 +50,8 @@ repeat presses a sequence of keys over and over, for games; scroll with keep=tru
 In fast games, send many key steps per call rather than one move at a time.
 
 To change long text or code, click into the field to get its full text, then type the new version with \
-replace and paste. Never replace text you have not seen in full.
+replace and paste. Never replace text you have not seen in full, \
+and never in a message that holds a pasted picture: replace wipes everything in the field.
 
 The user can speak while you work. Their words arrive as "User says now" and change the current request: \
 follow them at once and keep what still applies.
@@ -81,7 +82,7 @@ ACT_SCHEMA = {
             "to_id": {**_N, "description": "drag destination"}, "to_img_x": _N, "to_img_y": _N,
             "text": {**_S, "description": "type, card: the text. powershell: the command"},
             "replace": {"type": "boolean", "description": "type: replace what is in the field"},
-            "paste": {"type": "boolean", "description": "type: paste instead, for code or long text"},
+            "paste": {"type": "boolean", "description": "type: paste instead, for code or long text. Not for what capture or record copied: that is key ctrl+v"},
             "keys": {**_S, "description": "like ctrl+shift+t, enter, pagedown"}, "times": _N,
             "direction": {"type": "string", "enum": ["up", "down", "left", "right"]},
             "amount": {**_N, "description": "scroll notches, about 100 pixels each"},
@@ -330,8 +331,10 @@ class Brain:
         steps = args.get("steps")
         if name != "act" or not isinstance(steps, list) or not all(isinstance(s, dict) for s in steps):
             return "Use act with steps as a list of objects.", False, True
+        seen = [s for s in steps if s.get("do") == "look"]  # not a step, but a clear wish: send the picture too
+        steps = [s for s in steps if s.get("do") != "look"]
         res = await asyncio.to_thread(self.hands.run, [self._to_screen(s) for s in steps], self._snap)
-        if res.ok and args.get("finish") is True:
+        if res.ok and args.get("finish") is True and not seen:
             reply.text = str(args.get("say") or "").strip()
             return "Finished.", True, False
         self._snap = await asyncio.to_thread(self.eyes.settled, self.hands.abort)
@@ -340,7 +343,12 @@ class Brain:
             out.append("Problem: " + res.error)
         if res.output:
             out.append("Output:\n" + res.output)
-        return "\n".join(out) + "\n\n" + _screen(self._snap), False, not res.ok
+        text = "\n".join(out) + "\n\n" + _screen(self._snap)
+        if seen and res.ok:
+            picture = await self._look({"source": seen[-1].get("source")})
+            if isinstance(picture, list):
+                return [{"type": "text", "text": text}, *picture], False, False
+        return text, False, not res.ok
 
     def _to_screen(self, step: dict) -> dict:
         s = dict(step)

@@ -253,7 +253,7 @@ def screenshot(region: tuple[int, int, int, int] | None = None, max_side: int = 
     """Returns (base64 jpeg, left, top, scale); screen = left + image_x * scale."""
     import mss
     from PIL import Image
-    with mss.MSS() as s:
+    with mss.MSS() as s, control.unseen():
         mon = s.monitors[1]
         box = mon if region is None else {"left": region[0], "top": region[1],
                                           "width": max(8, region[2] - region[0]),

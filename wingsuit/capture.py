@@ -3,6 +3,7 @@ the clipboard, so the next step can simply paste them into an email or a chat.""
 from __future__ import annotations
 
 import base64
+import contextlib
 import ctypes as C
 import io
 import struct
@@ -18,7 +19,8 @@ k32.GlobalAlloc.restype = k32.GlobalLock.restype = C.c_void_p
 k32.GlobalAlloc.argtypes = [C.c_uint, C.c_size_t]
 k32.GlobalLock.argtypes = k32.GlobalUnlock.argtypes = k32.GlobalFree.argtypes = [C.c_void_p]
 u32.SetClipboardData.argtypes = [C.c_uint, C.c_void_p]
-u32.SetClipboardData.restype = C.c_void_p
+u32.SetClipboardData.restype = u32.GetClipboardData.restype = C.c_void_p
+k32.GlobalSize.argtypes, k32.GlobalSize.restype = [C.c_void_p], C.c_size_t
 CF_DIB, CF_UNICODETEXT, CF_HDROP = 8, 13, 15
 
 
@@ -42,7 +44,7 @@ def _box(rect: Rect | None, monitor: dict) -> dict:
 def shot(rect: Rect | None = None) -> Path:
     import mss
     from PIL import Image
-    with mss.MSS() as s:
+    with mss.MSS() as s, control.unseen():
         raw = s.grab(_box(rect, s.monitors[1]))
     img, path = Image.frombytes("RGB", raw.size, raw.bgra, "raw", "BGRX"), _path("png")
     img.save(path)
@@ -86,16 +88,43 @@ def to_clipboard(path: Path, dib: bytes = b"") -> None:
     _put((CF_HDROP, files), (CF_DIB, dib))
 
 
+@contextlib.contextmanager
+def borrowed_clipboard():
+    """Lets a paste use the clipboard, then puts back the files, picture or text that were there.
+    Without this, pasting a long message would replace the screenshot meant to follow it."""
+    kept = []
+    if _open():
+        try:
+            for fmt in (CF_HDROP, CF_DIB, CF_UNICODETEXT):
+                if not (u32.IsClipboardFormatAvailable(fmt) and (h := u32.GetClipboardData(fmt))):
+                    continue
+                if p := k32.GlobalLock(h):
+                    kept.append((fmt, C.string_at(p, k32.GlobalSize(h))))
+                    k32.GlobalUnlock(h)
+        finally:
+            u32.CloseClipboard()
+    try:
+        yield
+    finally:
+        if kept:
+            time.sleep(0.15)  # the app reads the clipboard a moment after Ctrl+V
+            _put(*kept)
+
+
 def text_to_clipboard(text: str) -> None:
     _put((CF_UNICODETEXT, (text.replace("\r\n", "\n").replace("\n", "\r\n") + "\0").encode("utf-16-le")))
 
 
-def _put(*formats: tuple[int, bytes]) -> None:
+def _open() -> bool:
     for _ in range(20):
         if u32.OpenClipboard(None):
-            break
+            return True
         time.sleep(0.02)
-    else:
+    return False
+
+
+def _put(*formats: tuple[int, bytes]) -> None:
+    if not _open():
         raise OSError("another app is holding the clipboard")
     try:
         u32.EmptyClipboard()

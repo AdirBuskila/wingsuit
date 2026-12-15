@@ -10,6 +10,8 @@ import time
 from pathlib import Path
 from typing import Callable
 
+from rapidfuzz import fuzz
+
 from . import control, reflex
 from .actions import Hands, Stopped
 from .brain import Brain
@@ -24,8 +26,16 @@ DEFAULTS = {
     "voice": "vits-piper-en_US-ljspeech-medium",
     "hands_free": False,
     "keep_log": True,
+    "perch": None,  # where the flyer rests, as shares of the screen
 }
 CONFIRM_SECONDS = 30
+# The only button a snap may press without asking, and only after the user agreed to the rule.
+SEND = re.compile(r"send(?: (?:message|now|email|reply))?(?:\W*\(ctrl\W*enter\)\W*)?", re.I)
+# Buttons that only open a draft in most apps. Saying their name is approval enough.
+NAMED = re.compile(r"reply(?: all)?|forward|share", re.I)
+PACE = {"faster": 1.8, "go faster": 1.8, "speed up": 1.8, "even faster": 1.8, "can you go faster": 1.8, "go even faster": 1.8,
+        "slower": 0.55, "go slower": 0.55, "slow down": 0.55, "a bit slower": 0.55, "a little slower": 0.55}
+LIVE_END = {"stop listening", "that's all", "that is all", "go to sleep", "we're done", "goodbye"}
 WAKE = re.compile(r"^\W*(?:(?:hey|ok|okay|hi)\W+)?(?:wing\s?suits?|wing\s?soot|computer)\b\W*", re.I)
 
 
@@ -52,6 +62,10 @@ class Pilot:
         self.apps = control.Apps(ROOT / "apps.json")
         self.eyes = Eyes()
         self.hands = Hands(self.apps, self.eyes, self._confirm, self._show)
+        self.hands.card = lambda title, text: self.ui("card", text, 0, title)
+        self.live = False  # every sentence is for us, no key and no wake word
+        self.on_live: Callable[[bool], None] = lambda on: None
+        self.rule = ""  # what a finger snap does; forgotten when the app closes
         self.brain = Brain(self.hands, cfg["model"], cfg["effort"])
         self.busy = threading.Event()
         self.asking = threading.Event()
@@ -171,9 +185,58 @@ class Pilot:
             self.stop()
             self.ui("done", "Stopped", 1.2)
             return
+        said = reflex.normalize(text).lower()
+        if self.live and said in LIVE_END:
+            self.on_live(False)
+            return
+        if self.hands.gliding and said in PACE:
+            self.hands.pace = max(0.2, min(self.hands.pace * PACE[said], 12))
+            self.ui("acting", said.capitalize())
+            return
+        if self.hands.gliding and len(said.split()) == 1 and said not in ("up", "down"):
+            said = "stop"  # one short word over a moving page; "stop" is often misheard
+        if said in reflex.STOP:
+            self.stop()
+            self.ui("done", "Stopped", 1.2)
+            return
+        job = (text, info or {}, time.perf_counter())
         if self.busy.is_set():
+            if self.last.get("path") == "claude":  # keep going, with the correction
+                self.ui("thinking", text)
+                self.brain.steer(text, lambda: self._jobs.put(job))
+                return
+            self.hands.nudge.set()
             self.stop()  # a new request replaces the one in progress
-        self._jobs.put((text, info or {}, time.perf_counter()))
+        self._jobs.put(job)
+
+    def snapped(self) -> None:
+        """A finger snap was heard."""
+        if not self.rule or self.busy.is_set():
+            return
+        if self.asking.is_set():
+            return
+        self.peek()
+        self._jobs.put((self.rule, {"snap": True}, time.perf_counter()))
+
+    def _set_rule(self, what: str) -> None:
+        if what == "off":
+            self.rule = ""
+            self.ui("done", "Snaps do nothing now", 2)
+            return
+        known = re.fullmatch(r"(?:(?:hit|it|hid|press|click|tap)(?: on)? )?(?:the )?sen[dt](?: button| it)?", what, re.I)
+        if not known and not reflex.parse(what, self.apps):
+            # "Hit send" is easily misheard, and the question below catches a wrong guess.
+            known = fuzz.ratio(what.lower().strip(" .,!?"), "hit send") >= 60
+        what = "click send" if known else what
+        if not known and not reflex.parse(what, self.apps):
+            self.ui("error", f"A snap can only do simple commands. I can't do “{what}” on a snap.", 5)
+            return
+        if known and not self._confirm("Every finger snap will press Send, without asking"):
+            self.ui("done", "Okay, no snap", 2)
+            return
+        self.rule = what
+        self.ui("done", f"Snap your fingers to {'send' if known else what}", 3)
+        self.speak("Ready. Snap away.")
 
     def _work(self) -> None:
         while True:
@@ -192,6 +255,7 @@ class Pilot:
     def _run(self, text: str, info: dict, t0: float) -> None:
         self.last = {"text": text, **info}
         self.hands.abort.clear()
+        self.hands.typed = False
         self.busy.set()
         # Most reflexes do not need the screen; only wait for it when a click might use it.
         r = reflex.parse(text, self.apps)
@@ -199,15 +263,25 @@ class Pilot:
         if r is None:
             snap = self._screen()
             r = reflex.parse(text, self.apps, snap)
+        if r is None and info.get("snap"):
+            self.ui("idle", "")  # nothing to send here
+            return
         if r:
             self.last["path"] = "reflex"
+            if r.rule:
+                return self._set_rule(r.rule)
             if r.say:
                 self.last["ms"] = round((time.perf_counter() - t0) * 1000)
                 self.ui("done", r.say, 4)
                 self.speak(r.say)
                 return self._log()
             self.last["start_ms"] = round((time.perf_counter() - t0) * 1000)
-            res = self.hands.run(r.steps, snap)
+            self.hands.trusted = SEND if info.get("snap") and self.rule == "click send" else None
+            self.hands.drafts = NAMED
+            try:
+                res = self.hands.run(r.steps, snap)
+            finally:
+                self.hands.trusted = self.hands.drafts = None
             self.last.update(ms=round((time.perf_counter() - t0) * 1000), ok=res.ok, error=res.error)
             self._log()
             if res.ok:
@@ -217,9 +291,16 @@ class Pilot:
             return
         self.last["path"] = "claude"
         self.ui("thinking", text)
-        reply = self.brain.ask(text, snap)
+        # Asking for a reply approves opening one. Sending it is a separate question.
+        said = {w.lower() for w in re.findall(r"reply|forward|share", text, re.I)}
+        self.hands.drafts = re.compile(f"(?:{'|'.join(said)})(?: all)?", re.I) if said else None
+        try:
+            reply = self.brain.ask(text, snap, self.live)
+        finally:
+            self.hands.drafts = None
         self.last.update(ms=round((time.perf_counter() - t0) * 1000), first_action_ms=reply.first_action_ms,
-                         calls=reply.calls, ok=not reply.error and not reply.stopped, error=reply.error, reply=reply.text)
+                         calls=reply.calls, cost=round(reply.cost, 6), ok=not reply.error and not reply.stopped, error=reply.error, reply=reply.text)
+        self._spend(reply.cost)
         self._log()
         if reply.stopped or self.hands.abort.is_set():
             raise Stopped()
@@ -227,8 +308,25 @@ class Pilot:
             self.ui("error", _explain(reply.error), 7)
             self.speak("I couldn't do that.")
             return
+        if reply.text.strip(" .!\"").lower() == "ignore":
+            self.ui("idle", "")
+            return
         self.ui("done", reply.text or "Done", min(12, 2.5 + len(reply.text) / 22))
         self.speak(reply.text)
+
+    def _spend(self, dollars: float) -> None:
+        """Keeps this month's estimated total, shown in the menu."""
+        month = time.strftime("%Y-%m")
+        total = self.spent() + dollars
+        (ROOT / "spend.json").write_text(json.dumps({"month": month, "dollars": round(total, 6)}), "utf-8")
+
+    @staticmethod
+    def spent() -> float:
+        try:
+            d = json.loads((ROOT / "spend.json").read_text("utf-8"))
+            return float(d["dollars"]) if d["month"] == time.strftime("%Y-%m") else 0.0
+        except (OSError, ValueError, KeyError):
+            return 0.0
 
     def _log(self) -> None:
         if self.cfg["keep_log"]:
@@ -240,7 +338,7 @@ class Pilot:
 def _explain(error: str) -> str:
     low = error.lower()
     if "authentic" in low or "api_key" in low or "x-api-key" in low:
-        return "That needs Claude. Right-click this pill and choose “Claude API key…”. Simple commands work without it."
+        return "That needs Claude. Right-click the flyer and choose “Claude API key…”. Simple commands work without it."
     if "ratelimit" in low or "credit balance" in low or "billing" in low:
         return "Claude says your account is out of credit or over its limit. Simple commands still work."
     if "connection" in low or "timeout" in low:

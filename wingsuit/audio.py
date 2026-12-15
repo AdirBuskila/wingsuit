@@ -55,6 +55,7 @@ class Ears:
         self.on_partial, self.on_final, self.on_level = on_partial, on_final, on_level
         self.hands_free = False
         self.muted = False  # True while our own voice is playing
+        self.on_block: Callable[[np.ndarray], None] = lambda block: None  # every block we did not cause
         self._q: queue.Queue[np.ndarray] = queue.Queue(maxsize=400)
         self._pre: collections.deque = collections.deque(maxlen=int(self.PREROLL * RATE / BLOCK))
         self._lock = threading.Lock()
@@ -159,6 +160,8 @@ class Ears:
         while True:
             block = self._q.get()
             self._pre.append(block)
+            if not self.muted:
+                self.on_block(block)
             with self._lock:
                 held = self._held
                 if held or talking:

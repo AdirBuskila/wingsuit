@@ -17,9 +17,9 @@ from . import control
 
 P_RECT, P_TYPE, P_NAME, P_FOCUS, P_FOCUSABLE, P_ENABLED = 30001, 30003, 30005, 30008, 30009, 30010
 P_PASSWORD, P_OFFSCREEN, P_VALUE, P_TOGGLE, P_SELECTED, P_EXPAND = 30019, 30022, 30045, 30086, 30079, 30070
-P_AUTOID, P_CONTROL = 30011, 30016
+P_AUTOID, P_CONTROL, P_ARIA = 30011, 30016, 30102
 PROPS = (P_RECT, P_TYPE, P_NAME, P_FOCUS, P_FOCUSABLE, P_ENABLED, P_PASSWORD,
-         P_VALUE, P_TOGGLE, P_SELECTED, P_EXPAND, P_AUTOID)
+         P_VALUE, P_TOGGLE, P_SELECTED, P_EXPAND, P_AUTOID, P_ARIA)
 
 KINDS = {50000: "button", 50002: "checkbox", 50003: "combo", 50004: "edit", 50005: "link",
          50007: "item", 50011: "menu", 50013: "radio", 50015: "slider", 50016: "spinner",
@@ -27,6 +27,9 @@ KINDS = {50000: "button", 50002: "checkbox", 50003: "combo", 50004: "edit", 5000
          50031: "splitbutton", 50035: "header", 50025: "custom", 50006: "image", 50026: "group"}
 ACTIVE = {"button", "checkbox", "combo", "edit", "link", "item", "menu", "radio", "slider",
           "spinner", "tab", "treeitem", "row", "document", "splitbutton", "header"}
+
+
+LONG_TEXT = 8000  # characters
 
 
 @dataclass(slots=True)
@@ -41,6 +44,7 @@ class Element:
     password: bool = False
     state: str = ""
     autoid: str = ""
+    multiline: bool = False  # a web text box that takes several lines
 
     @property
     def center(self) -> tuple[int, int]:
@@ -69,6 +73,7 @@ class Snapshot:
     others: list[str] = field(default_factory=list)
     took_ms: int = 0
     truncated: bool = False
+    writing: tuple[int, str] | None = None  # id and full text of a long field that has the cursor
 
     def get(self, i: int) -> Element | None:
         return self.elements[i] if 0 <= i < len(self.elements) else None
@@ -81,6 +86,10 @@ class Snapshot:
     def focused(self) -> Element | None:
         return next((e for e in reversed(self.elements) if e.focused), None)
 
+    def has_draft(self) -> bool:
+        f = self.focused
+        return bool(f and f.kind in ("edit", "document") and f.value.strip() and not re.match(r"[a-z-]+://", f.value))
+
     def signature(self) -> tuple:
         return (self.hwnd, self.title, len(self.elements),
                 hash(tuple((e.name, e.value, e.rect) for e in self.elements)))
@@ -90,6 +99,10 @@ class Snapshot:
         if self.others:
             out.append("Other windows: " + "; ".join(self.others[:12]))
         out += [e.line() for e in self.elements]
+        if self.writing:
+            i, text = self.writing
+            cut = "\n(cut; the field holds more)" if len(text) >= LONG_TEXT else ""
+            out.append(f"Full text of {i}:\n<field>\n{text}\n</field>{cut}")
         if self.truncated:
             out.append("(list cut short; scroll or use look for the rest)")
         if sum(e.kind in ACTIVE for e in self.elements) < 4:
@@ -206,6 +219,9 @@ class Eyes:
             if kind in ("edit", "combo", "document", "slider", "spinner") and not password:
                 v = g(P_VALUE)
                 e.value = _clean(v, 160) if isinstance(v, str) else ""
+                e.multiline = "multiline=true" in str(g(P_ARIA) or "")
+                if focused and isinstance(v, str) and len(v) > 160:
+                    snap.writing = (e.id, v[:LONG_TEXT])
             if kind in ("checkbox", "button") and g(P_TOGGLE) == 1:
                 e.state = "on"
             elif kind in ("tab", "item", "radio", "treeitem", "row") and g(P_SELECTED) is True:
@@ -237,7 +253,7 @@ def screenshot(region: tuple[int, int, int, int] | None = None, max_side: int = 
     """Returns (base64 jpeg, left, top, scale); screen = left + image_x * scale."""
     import mss
     from PIL import Image
-    with mss.mss() as s:
+    with mss.MSS() as s:
         mon = s.monitors[1]
         box = mon if region is None else {"left": region[0], "top": region[1],
                                           "width": max(8, region[2] - region[0]),

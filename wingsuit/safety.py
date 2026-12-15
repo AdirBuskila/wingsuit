@@ -33,6 +33,8 @@ _SECRET = re.compile(
 _HARMLESS_FIELD = re.compile(
     r"\b(search|address|find|filter|url|location|run|open|file name|go to|look up|query)\b", re.I)
 
+_GAME_KEYS = {"up", "down", "left", "right", "space", "pageup", "pagedown", *"abcdefghijklmnopqrstuvwxyz0123456789"}
+
 TERMINALS = {"windowsterminal", "powershell", "pwsh", "cmd", "conhost", "mintty", "wezterm-gui", "alacritty"}
 WRITERS = {"notepad", "winword", "excel", "powerpnt", "obsidian", "onenote", "wordpad", "notepad++"}
 WALLETS = {"ledger live", "ledger wallet", "exodus", "electrum", "metamask"}
@@ -68,6 +70,10 @@ def check(step: dict, snap: Snapshot, target: Element | None) -> Verdict:
         if field and (field.password or _SECRET.search(_field(field))):
             return Verdict(BLOCK, "That's a field for a secret. Please type it yourself.")
         text = str(step.get("text", ""))
+        if step.get("paste") and snap.exe not in TERMINALS:
+            return OK  # pasted line breaks are text, not presses of Enter
+        if soft_breaks(snap, field):
+            return OK
         return _enter(snap, field, text) if "\n" in text else OK
     if do == "key":
         keys = str(step.get("keys", "")).lower().replace(" ", "").split("+")
@@ -81,9 +87,17 @@ def check(step: dict, snap: Snapshot, target: Element | None) -> Verdict:
         if last == "r" and ("win" in keys or "windows" in keys):
             return Verdict(CONFIRM, "Open the Run box")
         return OK
+    if do == "repeat":
+        bad = [k for k in step.get("sequence") or [] if str(k).lower() not in _GAME_KEYS]
+        return Verdict(BLOCK, f"only arrow, letter, digit and space keys can repeat, not {bad[0]}") if bad else OK
     if do == "powershell":
         return Verdict(CONFIRM, f"Run this command:\n{step.get('text', '')}")
     return OK
+
+
+def soft_breaks(snap: Snapshot, field: Element | None) -> bool:
+    """Where Shift+Enter starts a new line, so a message of several lines can't send itself."""
+    return bool(field and field.multiline) and snap.exe not in TERMINALS
 
 
 def _enter(snap: Snapshot, field: Element | None, text: str) -> Verdict:

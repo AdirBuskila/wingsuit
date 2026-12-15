@@ -9,16 +9,18 @@ import threading
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QIcon
 from PySide6.QtWidgets import QApplication, QInputDialog, QLineEdit, QMenu, QSystemTrayIcon
 
 from . import control
 from .brain import save_key
 from .core import MODELS, Pilot, _explain, load_config, save_config
-from .overlay import Glow, Pill
+from .control import TALK_KEY
+from .overlay import Card, Glow, Pill
+from .snaps import Snaps
 
-TALK_KEY = 0xA3  # right Ctrl
+LIVE_SILENCE = 120  # seconds without a word before live mode ends by itself
 
 
 class Bus(QObject):
@@ -38,7 +40,8 @@ class App:
         self.qt.setQuitOnLastWindowClosed(False)
         self.cfg = load_config()
         self.bus = Bus()
-        self.pill, self.glow = Pill(), Glow()
+        self.pill, self.glow, self.card = Pill(), Glow(), Card()
+        self.last_word = 0.0
         self.pill.hands_free = self.cfg["hands_free"]
         self.ears = self.voice = None
         self.talking = False
@@ -46,8 +49,11 @@ class App:
         self.bus.level.connect(self.pill.set_level)
         self.pilot = Pilot(self.cfg, lambda s, t="", hold=0.0, at=None: self.bus.ui.emit(s, t, float(hold), at),
                            self._speak, self._hush)
+        self.pilot.on_live = self._set_live
+        self.snaps = Snaps(self.pilot.snapped)
         self.pill.answered.connect(self.pilot.answer)
-        self.pill.clicked.connect(lambda: self._set_hands_free(not self.cfg["hands_free"]))
+        self.pill.clicked.connect(lambda: self.ears and self._set_live(not self.pilot.live))
+        self._perch()
         self.pill.menu_wanted.connect(lambda pos: self.menu.popup(pos))
         self._tray()
         self.pill.show()
@@ -68,6 +74,7 @@ class App:
             rec = Recognizer(large if (large / "tokens.txt").exists() else MODELS / "speech-small")
             ears = Ears(rec, MODELS / "silero_vad.onnx", self._partial, self._final, self.bus.level.emit)
             ears.hands_free = self.cfg["hands_free"]
+            ears.on_block = lambda b: self.snaps.feed(b) if self.pilot.rule else None
             ears.start()
             self.ears = ears
         except Exception as e:
@@ -75,7 +82,7 @@ class App:
             self.bus.ui.emit("error", f"Can't use the microphone: {e}", 10.0, None)
             return
         threading.Thread(target=self._hotkey, name="hotkey", daemon=True).start()
-        self.bus.ui.emit("done", "Ready. Hold right Ctrl and talk.", 3.0, None)
+        self.bus.ui.emit("done", "Ready. Hold right Ctrl and talk, or tap it twice to go live.", 4.0, None)
         print("ready", flush=True)
 
     def _tray(self) -> None:
@@ -88,9 +95,11 @@ class App:
         act_type.triggered.connect(self._type_command)
         act_key = QAction("Claude API key…", self.menu)
         act_key.triggered.connect(self._set_key)
+        self.act_cost = QAction("", self.menu, enabled=False)
+        self.menu.aboutToShow.connect(lambda: self.act_cost.setText(f"Claude this month: about ${self.pilot.spent():.2f}"))
         act_quit = QAction("Quit Wingsuit", self.menu)
         act_quit.triggered.connect(self.quit)
-        self.menu.addActions([act_type, self.act_free, act_speak, act_key])
+        self.menu.addActions([act_type, self.act_free, act_speak, act_key, self.act_cost])
         self.menu.addSeparator()
         self.menu.addAction(act_quit)
         self.tray = QSystemTrayIcon(_icon())
@@ -101,6 +110,9 @@ class App:
     # ------------------------------------------------------------- display
 
     def _ui(self, state: str, text: str, hold: float, at) -> None:
+        if state == "card":
+            self.card.show_note(at or "", text)
+            return
         if self.talking and state != "listening":
             return  # the user is mid-sentence; their words stay on screen
         self.pill.set(state, text, hold)
@@ -111,6 +123,8 @@ class App:
                 self.pill.raise_()
         if at:
             self.glow.point(*at)
+            r = self.glow.devicePixelRatioF()
+            self.pill.flyer.fly_to(at[0] / r, at[1] / r)
 
     def _speak(self, text: str) -> None:
         if self.voice:
@@ -126,10 +140,26 @@ class App:
 
     # ------------------------------------------------------------ settings
 
+    def _perch(self) -> None:
+        """Put the flyer where the user last left it, kept as a share of the screen."""
+        g, flyer = self.qt.primaryScreen().availableGeometry(), self.pill.flyer
+        if spot := self.cfg["perch"]:
+            x, y = (max(0.02, min(0.98, float(v))) for v in spot)
+            flyer.perch.setX(g.left() + x * g.width())
+            flyer.perch.setY(g.top() + y * g.height())
+            self.pill._place()
+        save = QTimer(self.qt, singleShot=True, interval=800, timeout=lambda: save_config(self.cfg))
+
+        def moved():
+            self.cfg["perch"] = [round((flyer.perch.x() - g.left()) / g.width(), 4),
+                                 round((flyer.perch.y() - g.top()) / g.height(), 4)]
+            save.start()
+        flyer.moved.connect(moved)
+
     def _set_hands_free(self, on: bool) -> None:
         self.cfg["hands_free"] = self.pill.hands_free = on
         if self.ears:
-            self.ears.hands_free = on
+            self.ears.hands_free = on or self.pilot.live
         self.act_free.setChecked(on)
         self.pill.set("done", "Hands-free on. Start with “Wingsuit”." if on else "Hands-free off", 2)
         save_config(self.cfg)
@@ -167,12 +197,25 @@ class App:
 
     # ------------------------------------------------------------- talking
 
+    def _set_live(self, on: bool) -> None:
+        """Live mode: the microphone stays open and every sentence counts. Safe from any thread."""
+        self.pilot.live = self.pill.live = on
+        self.last_word = time.monotonic()
+        self.ears.hands_free = on or self.cfg["hands_free"]
+        self.bus.ui.emit("done", "Live. Just talk. Tap right Ctrl twice to end." if on else "Live ended", 3.0, None)
+
     def _hotkey(self) -> None:
         """Polls one key, so nothing sits in the path of the user's own typing."""
-        was = False
+        was, pressed, tapped = False, 0.0, 0.0
         while True:
-            down = control.key_down(TALK_KEY)
-            if down and not was:
+            down, now = control.key_down(TALK_KEY), time.monotonic()
+            if self.pilot.live and now - self.last_word > LIVE_SILENCE and not self.pilot.busy.is_set():
+                self._set_live(False)
+            if down and not was and now - tapped < 0.35:
+                tapped = 0.0
+                self._set_live(not self.pilot.live)
+            elif down and not was:
+                pressed = now
                 self._hush()
                 self.ears.begin()
                 self.talking = True
@@ -180,7 +223,12 @@ class App:
                 self.bus.ui.emit("listening", "", 0.0, None)
             elif was and not down and self.talking:
                 self.talking = False
-                self.ears.end()
+                if now - pressed < 0.25:  # too short for a word: maybe the first of two taps
+                    tapped = now
+                    self.ears.cancel()
+                    self.bus.ui.emit("idle", "", 0.0, None)
+                else:
+                    self.ears.end()
             elif down and self.talking and self._combo():
                 self.talking = False  # right Ctrl used as a normal shortcut
                 self.ears.cancel()
@@ -195,6 +243,12 @@ class App:
     def _partial(self, text: str) -> None:
         if self.talking:
             self.bus.ui.emit("listening", text, 0.0, None)
+        elif self.pilot.live:
+            self.last_word = time.monotonic()
+            if self.pill.state not in ("listening", "confirm"):
+                self.pilot.peek()
+            if self.pill.state != "confirm":
+                self.bus.ui.emit("listening", text, 0.0, None)
         elif self.ears.hands_free and not self.pilot.busy.is_set():
             from .core import WAKE
             if m := WAKE.match(text):
@@ -204,7 +258,7 @@ class App:
 
     def _final(self, text: str, info: dict) -> None:
         # In hands-free mode a sentence counts only after the wake word. Push-to-talk needs none.
-        self.pilot.hear(text, info, need_wake=not info.get("held", True))
+        self.pilot.hear(text, info, need_wake=not info.get("held", True) and not self.pilot.live)
 
     def quit(self) -> None:
         self.pilot.stop()

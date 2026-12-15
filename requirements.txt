@@ -1,8 +1,10 @@
 anthropic==2.21.0
+av==19.1.0
 comtypes==1.5.0
 keyring==25.7.0
 mss==10.2.0
 numpy==2.5.5
+opencv-python-headless==5.1.0.95
 pillow==13.0.0
 pycaw==20260927
 pyside6-essentials==6.12.1

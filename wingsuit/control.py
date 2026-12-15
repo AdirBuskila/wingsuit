@@ -71,7 +71,17 @@ class InputBlocked(RuntimeError):
     """Windows refused our input, usually because an administrator window is in front."""
 
 
+TALK_KEY = 0xA3  # right Ctrl
+
+
+def wait_talk_key() -> None:
+    """The user may hold right Ctrl to speak while we work. A key typed then would be a shortcut."""
+    while key_down(TALK_KEY):
+        time.sleep(0.01)
+
+
 def _send(items: list[INPUT]) -> None:
+    wait_talk_key()
     if not items:
         return
     arr = (INPUT * len(items))(*items)
@@ -168,12 +178,13 @@ def press(combo: str, times: int = 1) -> None:
             time.sleep(0.01)
 
 
-def type_text(text: str, abort: threading.Event | None = None) -> None:
+def type_text(text: str, abort: threading.Event | None = None, soft: bool = False) -> None:
     """Unicode typing, so it works for any language whatever the keyboard layout."""
     batch: list[INPUT] = []
     for n, ch in enumerate(text.replace("\r\n", "\n")):
         if ch == "\n":
-            batch += [_key(0x0D), _key(0x0D, True)]
+            enter = [_key(0x0D), _key(0x0D, True)]
+            batch += [_key(0x10), *enter, _key(0x10, True)] if soft else enter
         elif ch == "\t":
             batch += [_key(0x09), _key(0x09, True)]
         else:
@@ -185,6 +196,7 @@ def type_text(text: str, abort: threading.Event | None = None) -> None:
                     i.u.ki = KEYBDINPUT(0, unit, UNICODE | up, 0, 0)
                     batch.append(i)
         if n % 24 == 23:
+            wait_talk_key()
             if abort is not None and abort.is_set():
                 return
             _send(batch)
@@ -225,6 +237,13 @@ def scroll(direction: str, amount: int = 5) -> None:
     horiz = direction in ("left", "right")
     sign = 1 if direction in ("up", "right") else -1
     _send([_mouse(0x1000 if horiz else 0x800, sign * 120 * amount)])
+
+
+def glide(direction: str, delta: int) -> None:
+    """A fraction of a wheel notch (120), for smooth scrolling."""
+    horiz = direction in ("left", "right")
+    sign = 1 if direction in ("up", "right") else -1
+    _send([_mouse(0x1000 if horiz else 0x800, sign * delta)])
 
 
 # ------------------------------------------------------------------ windows

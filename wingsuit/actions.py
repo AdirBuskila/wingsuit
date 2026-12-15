@@ -10,11 +10,11 @@ from dataclasses import dataclass, field
 from typing import Callable
 from urllib.parse import quote_plus, urlparse
 
-from . import control, safety
+from . import capture, control, safety
 from .screen import Element, Eyes, Snapshot, window_rect
 
 STEPS = ("click", "double_click", "right_click", "drag", "type", "key", "scroll", "open", "switch",
-         "window", "url", "volume", "wait", "powershell")
+         "window", "url", "volume", "wait", "powershell", "repeat", "capture", "record", "card")
 
 
 class Stopped(Exception):
@@ -37,18 +37,28 @@ class Hands:
     def __init__(self, apps: control.Apps, eyes: Eyes, confirm: Callable[[str], bool],
                  show: Callable[[str, tuple[int, int] | None], None]) -> None:
         self.apps, self.eyes, self.confirm, self.show = apps, eyes, confirm, show
+        self.card: Callable[[str, str], None] = lambda title, text: None
         self.abort = threading.Event()
+        self.nudge = threading.Event()  # the user said something new: end open-ended steps
+        self.gliding = False
+        self.pace = 1.0  # of open-ended scrolling; "faster" and "slower" change it
+        self.trusted: re.Pattern | None = None  # buttons the user approved by name, for one request
+        self.drafts: re.Pattern | None = None  # the same, but only until something has been typed
+        self.typed = False
         self.snap = Snapshot()
 
     def run(self, steps: list[dict], snap: Snapshot | None = None) -> Result:
         res = Result()
         self.snap = snap or self.eyes.snapshot(False)
+        self.nudge.clear()
         control.pointer.arm()
         try:
             for i, step in enumerate(steps):
                 self._alive()
                 try:
                     do = step.get("do")
+                    if do in ("open", "switch", "window") and not step.get("app") and step.get("title"):
+                        step = dict(step, app=step["title"])
                     if do not in STEPS:
                         raise StepError(f"unknown action {do!r}")
                     res.done.append(getattr(self, f"_do_{do}")(step, res))
@@ -67,7 +77,7 @@ class Hands:
 
     def _pause(self, seconds: float) -> None:
         end = time.monotonic() + seconds
-        while time.monotonic() < end:
+        while time.monotonic() < end and not self.nudge.is_set():
             self._alive()
             time.sleep(0.01)
 
@@ -108,6 +118,12 @@ class Hands:
             return False
         if v.kind == safety.BLOCK:
             raise StepError(f"not allowed: {v.reason}")
+        if self.trusted and step.get("do") == "click" and target and self.trusted.fullmatch(target.name.strip()):
+            return False
+        # "Reply" opens a draft, but on some sites it also posts one. Once there is text, ask.
+        if self.drafts and not self.typed and step.get("do") == "click" and target and \
+                self.drafts.fullmatch(target.name.strip()) and not (snap or self.snap).has_draft():
+            return False
         before = control.foreground()
         control.pointer.disarm()  # the user may use the mouse to answer
         yes = self.confirm(v.reason)
@@ -149,7 +165,7 @@ class Hands:
 
     def _do_type(self, step, res) -> str:
         text = str(step.get("text", ""))
-        where = None
+        where, el = None, None
         if step.get("id") is not None or step.get("x") is not None:
             x, y, el = self._target(step, res)
             self._gate(step, el)
@@ -159,14 +175,21 @@ class Hands:
             where = (x, y)
         # Judge what really has focus now, not what we hoped the click would focus.
         now = self.eyes.snapshot(False)
+        soft = safety.soft_breaks(now, el or now.focused)
         if now.focused is not None or where is None:
             check = dict(step, text=text.replace("\n", " ")) if where else step
             self._gate(check, None, now)
         self._alive()
         self.show(f"Type “{text[:40]}”", where)
+        self.typed = True
         if step.get("replace"):
             control.press("ctrl+a")
-        control.type_text(text, self.abort)
+        if step.get("paste"):
+            capture.text_to_clipboard(text)
+            control.press("ctrl+v")
+            self._pause(0.1)
+        else:
+            control.type_text(text, self.abort, soft)
         self._alive()
         return f"typed {len(text)} characters"
 
@@ -197,9 +220,72 @@ class Hands:
             x, y = control.cursor()
             if not (l <= x < r and t <= y < b):
                 control.pointer.place((l + r) // 2, (t + b) // 2)
+        if step.get("keep"):
+            return self._glide(d)
         self.show(f"Scroll {d}", None)
         control.scroll(d, int(step.get("amount") or 5))
         return f"scrolled {d}"
+
+    def _glide(self, d: str) -> str:
+        """Scroll smoothly until the user says stop, moves the mouse or asks for something else."""
+        self.show(f"Scrolling {d}. Say stop, faster or slower", None)
+        self.gliding, self.pace = True, 1.0
+        end = time.monotonic() + 180
+        try:
+            while time.monotonic() < end and not self.nudge.is_set():
+                self._alive()
+                control.glide(d, max(4, round(12 * self.pace)))
+                time.sleep(0.03)
+        finally:
+            self.gliding = False
+        return f"scrolled {d}"
+
+    def _do_repeat(self, step, res) -> str:
+        keys = [str(k) for k in step.get("sequence") or []]
+        if not keys:
+            raise StepError("needs sequence, a list of keys")
+        for k in keys:
+            control.parse_keys(k)
+        self._gate(step, None)
+        gap = max(0.02, min(float(step.get("seconds_between") or 0.12), 5))
+        end = time.monotonic() + max(0.1, min(float(step.get("seconds") or 5), 60))
+        self.show("Pressing " + ", ".join(keys)[:40], None)
+        hwnd, n = control.foreground(), 0
+        while time.monotonic() < end and not self.nudge.is_set():
+            self._alive()
+            if control.foreground() != hwnd:
+                raise StepError("another window came to the front")
+            control.press(keys[n % len(keys)])
+            n += 1
+            self._pause(gap)
+        return f"pressed {n} keys"
+
+    def _area(self, step: dict, res: Result):
+        if step.get("id") is not None:
+            el = self.snap.get(int(step["id"]))
+            if el is None:
+                raise StepError(f"there is no element {step['id']}")
+            return (self._again(el) if res.done else el).rect
+        if step.get("x") is not None and step.get("to_x") is not None:
+            return int(step["x"]), int(step["y"]), int(step["to_x"]), int(step["to_y"])
+        return None if step.get("whole_screen") else capture.front_window()
+
+    def _do_capture(self, step, res) -> str:
+        path = capture.shot(self._area(step, res))
+        self.show("Screenshot copied", None)
+        return f"screenshot copied, ready to paste; saved as {path}"
+
+    def _do_record(self, step, res) -> str:
+        s = max(1.0, min(float(step.get("seconds") or 3), 30))
+        area = self._area(step, res)
+        self.show(f"Recording {s:g} seconds", None)
+        path = capture.record(area, s, self._alive)
+        return f"recording copied, ready to paste; saved as {path}"
+
+    def _do_card(self, step, res) -> str:
+        title, text = str(step.get("title") or "").strip(), str(step.get("text") or "").strip()
+        self.card(title, text)
+        return "showed the card" if title or text else "closed the cards"
 
     def _do_open(self, step, res) -> str:
         name = str(step.get("app") or "").strip()

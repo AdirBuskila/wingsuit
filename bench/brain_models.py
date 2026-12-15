@@ -24,11 +24,11 @@ for model, effort in [a.split(":") for a in sys.argv[1:]]:
     t = time.perf_counter(); b.start(); print(f"\n{model} {effort}: connect {time.perf_counter()-t:.1f}s {b.problem}", flush=True)
     if b.problem: continue
     first, total = [], []
-    for rnd in range(2):
+    for rnd in range(1):
         for text, good in CASES:
             h.seen = []; r = b.ask(text, snap())
             ok = bool(h.seen) and good(h.seen)
             first.append(r.first_action_ms); total.append(r.total_ms)
-            print(f"  {'ok ' if ok else 'BAD'} first {r.first_action_ms:5} total {r.total_ms:5} calls {r.calls} | {text} -> {[ {k:v for k,v in s.items()} for s in h.seen]} | {r.text} {r.error}", flush=True)
+            print(f"  {'ok ' if ok else 'BAD'} first {r.first_action_ms:5} total {r.total_ms:5} calls {r.calls} | {text} -> {[ {k:v for k,v in s.items()} for s in h.seen]} | {r.text} {r.error} ${r.cost:.5f}", flush=True)
             time.sleep(1.5)
     print(f"  median first {st.median(first):.0f} ms, total {st.median(total):.0f} ms", flush=True)

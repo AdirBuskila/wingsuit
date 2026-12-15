@@ -21,6 +21,7 @@ class Reflex:
     steps: list[dict] = field(default_factory=list)
     say: str = ""
     stop: bool = False
+    rule: str = ""  # what to do from now on at every finger snap; "off" to forget it
 
 
 _UNITS = {w: i for i, w in enumerate(
@@ -45,7 +46,7 @@ KEYS = {
     "go back": "alt+left", "back": "alt+left", "go forward": "alt+right", "zoom in": "ctrl+plus",
     "zoom out": "ctrl+minus", "reset zoom": "ctrl+0", "full screen": "f11", "fullscreen": "f11",
     "show desktop": "win+d", "show the desktop": "win+d", "show me the desktop": "win+d",
-    "take a screenshot": "win+shift+s", "screenshot": "win+shift+s", "open start": "win", "start menu": "win",
+    "open start": "win", "start menu": "win",
     "scroll to the top": "ctrl+home", "scroll to top": "ctrl+home", "go to the top": "ctrl+home",
     "scroll to the bottom": "ctrl+end", "scroll to bottom": "ctrl+end", "go to the bottom": "ctrl+end",
     "page down": "pagedown", "page up": "pageup",
@@ -174,6 +175,29 @@ def _single(t: str, apps, snap: Snapshot | None) -> Reflex | None:
     if m := re.match(r"^(un)?mute(?: it| the sound| the volume| my computer)?$", low):
         return Reflex([{"do": "volume", "mute": not m[1]}])
 
+    if m := _SNAP.match(t):
+        what = normalize(m[1])
+        return Reflex(rule=what) if what else None
+    if _SNAP_OFF.match(low):
+        return Reflex(rule="off")
+    if m := re.match(r"^(?:take|grab|get|make)?(?: ?an?)? ?(?:screen ?shot|screen ?grab)"
+                     r"(?: of)?(?: (?:this|the|my))?(?: (window|screen|whole screen|page|app))?$", low):
+        return Reflex([{"do": "capture", "whole_screen": "screen" in (m[1] or "")}])
+    if r := _record(low):
+        return r
+    if m := re.match(r"^(?:take a note|make a note|note)(?: that|:|,)? (.+)$", t, re.I):
+        return Reflex([{"do": "card", "title": "Note", "text": m[1][:1].upper() + m[1][1:]}])
+    if m := re.match(r"^(?:make|start|create|write) (?:me )?(?:a |an )?((?:[\w'-]+ ){0,2}?)list[:,]? (?:with |of )?(.+)$", t, re.I):
+        items = [normalize(re.sub(r"^(?:and|then) ", "", i.strip())) for i in re.split(r",\s*(?:and\s+)?|\s+and\s+", m[2])]
+        if len(items) > 1 and all(items) and not _VAGUE_LIST.search(m[2]):
+            return Reflex([{"do": "card", "title": (m[1].strip() + " list").strip().capitalize(),
+                            "text": "\n".join("• " + i for i in items)}])
+        return None
+    if re.match(r"^(?:clear|close|hide|remove|dismiss) (?:the |this |that |all |my |all the )*(?:cards?|cars?|notes?|lists?)$", low):
+        return Reflex([{"do": "card", "title": "", "text": ""}])
+
+    if m := re.match(r"^(?:keep (?:on )?scrolling|scroll(?: (up|down))? (?:slowly|until i say stop|and don't stop))(?: (up|down))?$", low):
+        return Reflex([{"do": "scroll", "direction": m[1] or m[2] or "down", "keep": True}])
     if m := re.match(r"^(?:keep )?scroll(?:ing)?(?: (up|down|left|right))?(?: (a lot|a little|a bit|more|again))?$", low):
         amount = {"a lot": 20, "a little": 2, "a bit": 2}.get(m[2] or "", 6)
         return Reflex([{"do": "scroll", "direction": m[1] or "down", "amount": amount}])
@@ -193,6 +217,22 @@ def _single(t: str, apps, snap: Snapshot | None) -> Reflex | None:
     if m := re.match(r"^(?:click|tap|select|choose)(?: on)?(?: the)? (.+)$", low):
         return _click(m[1], snap)
     return None
+
+
+_SNAP = re.compile(r"^(?:from now on,? )?(?:every ?time|whenever|each time|when) i (?:snap|clap)"
+                   r"(?: my (?:fingers?|hands?))?,? (.+)$", re.I)
+_SNAP_OFF = re.compile(r"^(?:stop listening (?:for|to)|forget(?: about)?|ignore|turn off) (?:the |my )?(?:finger )?(?:snaps?|claps?|snapping)$")
+_VAGUE_LIST = re.compile(r"\b(all|the|my|every|this|that|these|those|what|from)\b", re.I)
+
+
+def _record(low: str) -> Reflex | None:
+    n = r"(?P<n>\d+|[a-z]+(?:[ -](?:one|two|three|four|five))?)"
+    m = (re.match(rf"^(?:(?:take|make|do|start|get) )?(?:an? )?{n}[ -]seconds?(?: long)? (?:screen )?(?:recording|video|clip)"
+                  r"(?: of (?:this|the|my)(?: (?:window|screen|page|app))?)?$", low)
+         or re.match(rf"^record (?:this|the|my|it)?(?: ?(?:window|screen|page|app))? ?for {n} seconds?$", low))
+    s = number(m["n"]) if m else None
+    return Reflex([{"do": "record", "seconds": s, "whole_screen": "screen" in low.replace("screen recording", "")}]) \
+        if s and s <= 30 else None
 
 
 def _type(body: str) -> Reflex | None:
@@ -242,6 +282,9 @@ def _open(verb: str, what: str, apps) -> Reflex | None:
     return Reflex([{"do": "url", "url": SITES[what]}]) if what in SITES else None
 
 
+_SHORTCUT = re.compile(r"\W*\((?:ctrl|alt|shift|⌘)[^)]*\)\W*$", re.I)  # Gmail's button is "Send (Ctrl-Enter)"
+
+
 def _click(what: str, snap: Snapshot | None) -> Reflex | None:
     if snap is None:
         return None
@@ -250,8 +293,9 @@ def _click(what: str, snap: Snapshot | None) -> Reflex | None:
     same = {q} if n is None or n > 20 else {q, str(n), *(w for w, i in _UNITS.items() if i == n)}
     if len(q) < 2 and len(same) == 1:
         return None
-    hits = [e for e in snap.elements if e.kind != "text" and e.name.lower() in same] or [
-        e for e in snap.elements if e.kind != "text" and e.name and fuzz.ratio(q, e.name.lower()) >= 90]
+    plain = {e.id: _SHORTCUT.sub("", e.name).strip().lower() for e in snap.elements if e.kind != "text" and e.name}
+    hits = [e for e in snap.elements if plain.get(e.id) in same] or [
+        e for e in snap.elements if e.id in plain and fuzz.ratio(q, plain[e.id]) >= 90]
     # Two separate matches means we would be guessing; nested ones are the same target.
     if hits and all(_overlap(hits[0].rect, e.rect) for e in hits[1:]):
         return Reflex([{"do": "click", "id": hits[-1].id}])

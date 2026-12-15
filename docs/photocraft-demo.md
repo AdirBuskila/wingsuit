@@ -20,23 +20,24 @@ Two scripts: one built to travel, and a plain 30-second demo. Both use only line
 
 ## Script 1: "Say My Name" (about 35 seconds)
 
-The hook: it carries a formula from your notes into a poster, and nobody touches the mouse.
+The hook: it carries the **Br** and **Ba** symbols from your notes into a poster, and nobody touches the mouse.
 
 Use a wide picture with the character on the left or in the middle and an empty, dark top right corner. In Obsidian, use a **separate demo vault** with one empty note, in Live Preview, with a large font.
 
 | Time | Picture | You say |
 |---|---|---|
 | 0–3 s | Close on the flyer over the poster photo. Caption: "I'm not touching the mouse" | Nothing. Put both hands in frame |
-| 3–9 s | Obsidian. The formula types itself | "Write the molecular formula of methamphetamine in LaTeX." |
-| 9–13 s | Press Enter so it turns into C₁₀H₁₅N. The flyer works | "Take a screenshot of just the formula." |
-| 13–20 s | PhotoCraft comes forward. The formula lands in chalk white, without its background | "Switch to PhotoCraft and put that screenshot big in the top right corner, in white like chalk." |
+| 3–9 s | Obsidian. The symbols type themselves | "Write just the symbols Br and Ba in LaTeX, nothing else." |
+| 9–13 s | Click below the line so the symbols render. The flyer works | "Take a screenshot of just the symbols." |
+| 13–20 s | PhotoCraft comes forward. The symbols land in chalk white, without its background | "Switch to PhotoCraft and put that screenshot big in the top right corner, in white like chalk." |
 | 20–25 s | The title drops in | "Add the title Say My Name at the bottom, big, in yellow." |
 | 25–28 s | Instant. The flyer turns green | "Export it as a PNG." |
 | 28–35 s | Plain photo, then the poster. End on the flyer and the link | Silence, then the sting |
 
-- Keep it to the formula. It's in the show's own opening credits. Steps for making the drug would get the video removed, and Wingsuit shouldn't be the tool for that.
+- Use Br and Ba, the tiles from the show's logo, not the drug's formula. In a rehearsal Claude refused to write that formula, and then refused to screenshot it or place it.
+- Close every other Obsidian window first. Wingsuit types into whichever window is in front.
+- If the symbols land too small, say "undo that" and capture again, closer around them.
 - A still from the show belongs to its studio. Fan edits are common, but this video also promotes your app, so a claim or takedown is possible. A friend in a black hat and glasses against a dark wall gives you the same joke and is yours to use.
-- Second idea for a thumbnail: the green **Br** and **Ba** element tiles.
 
 ## Script 2: plain demo (30 seconds)
 
@@ -55,4 +56,5 @@ Use your own photo: one object with a clear outline on a plain background. Avoid
 ## How these were tested
 
 - Script 2's kinds of request all ran on the real PhotoCraft window. Covers took 3 to 5 seconds, including Claude.
-- Script 1: writing the formula, the screenshot, the hand-off into PhotoCraft, the title and the export all ran, over more than one take and on a stand-in notes page. **Not run:** Obsidian itself, the exact "top right corner" line, and the whole script in one take. Rehearse it once.
+- Script 1 ran from start to finish once on the real PhotoCraft, with a stand-in page instead of Obsidian: type, tight screenshot, chalk white in the top right corner, title, export. Claude took 2 to 3 seconds a line.
+- That take used a longer first line, so the symbols came out small and the second one was cut off. **The shorter line above has not had a clean full take, and Obsidian itself has not been tried.** Rehearse it before filming.

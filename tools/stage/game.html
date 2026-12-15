@@ -1,0 +1,11 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>2048</title><style>
+body{margin:0;height:100vh;display:grid;place-content:center;padding-top:88px;box-sizing:border-box;overflow:hidden;background:#10243f;font:700 22px "Segoe UI",sans-serif;color:#fff}
+header{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px}h1{font-size:52px;margin:0}
+#g{display:grid;grid-template-columns:repeat(4,112px);gap:13px;background:#1c3a60;padding:13px;border-radius:18px}
+.t{height:112px;border-radius:12px;display:grid;place-items:center;font-size:40px;background:#274b78}.n{animation:p .14s}@keyframes p{from{transform:scale(.5)}}
+</style><header><h1>2048</h1><div role="status" id="s">Score 0</div></header><div id="g" role="application" aria-label="2048 board, use the arrow keys"></div><script>
+let b=Array(16).fill(0),score=0,moves=0;const C={2:'#f6e3c5',4:'#f7d29b',8:'#ffb35c',16:'#ff9a4a',32:'#ff7d4d',64:'#ff5f4f',128:'#8fd0ff',256:'#5fb8ff',512:'#3b96ea',1024:'#70d696',2048:'#fff'};
+const add=()=>{const e=b.map((v,i)=>v?-1:i).filter(i=>i>=0);if(e.length){const i=e[Math.random()*e.length|0];b[i]=Math.random()<.9?2:4;return i}};
+const draw=n=>{g.innerHTML=b.map((v,i)=>`<div class="t${i===n?' n':''}" style="${v?`background:${C[v]};color:#14202c`:''}">${v||''}</div>`).join('');s.textContent=`Score ${score}, best tile ${Math.max(...b)}, ${moves} moves`};
+const move=d=>{const o=b.join();for(let k=0;k<4;k++){const ix=[0,1,2,3].map(j=>d=='ArrowLeft'?k*4+j:d=='ArrowRight'?k*4+3-j:d=='ArrowUp'?j*4+k:(3-j)*4+k);let r=ix.map(i=>b[i]).filter(Boolean);for(let i=0;i<r.length-1;i++)if(r[i]==r[i+1]){r[i]*=2;score+=r[i];r.splice(i+1,1)}ix.forEach((i,j)=>b[i]=r[j]||0)}if(b.join()!=o){moves++;draw(add())}};
+onkeydown=e=>{if(e.key.startsWith('Arrow')){e.preventDefault();move(e.key)}};add();add();draw()</script></html>

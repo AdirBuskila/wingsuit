@@ -80,4 +80,4 @@ if (-not $NoShortcut) {
     $link.Save()
 }
 Write-Host "`nDone. Open Wingsuit from the Start menu, hold right Ctrl and talk." -ForegroundColor Green
-Write-Host "For commands that need Claude, right-click the pill and add an API key.`n"
+Write-Host "For commands that need Claude, right-click the flyer and add an API key.`n"

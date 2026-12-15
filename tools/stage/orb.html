@@ -1,0 +1,20 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Orb Studio</title><style>
+body{margin:0;height:100vh;display:grid;grid-template-columns:46vw 1fr;background:#070c16;color:#dfe8f3}
+*{box-sizing:border-box}body{overflow:hidden}textarea{background:#0e1726;color:#cfe3ff;border:0;outline:0;resize:none;padding:132px 34px 20px;font:17px/1.55 "Cascadia Code",Consolas,monospace}canvas{width:100%;height:100vh;display:block}
+</style><textarea id="code" aria-label="Orb code" spellcheck="false"></textarea><canvas id="c" role="img" aria-label="Live preview"></canvas><script>
+code.value=`// t is time in seconds, i is the ring number, n is how many rings
+const rings = 22;
+const speed = 0.4;
+const grid = 1;              // 1 = one orb, 2 = a 2x2 grid
+
+function color(i, n, t, cell) {
+  return "hsl(270 10% 85%)";
+}
+
+function tilt(t, cell) {
+  return { x: 0.35, z: 0.15 };
+}
+`;
+let P;const build=()=>{try{const f=new Function(code.value+';return{rings,speed,grid,color,tilt}')();f.color(0,1,0,0);f.tilt(0,0);P=f}catch(e){}};code.oninput=build;build();
+const x=c.getContext('2d');(function F(ms){const W=c.width=c.clientWidth,H=c.height=c.clientHeight,t=ms/1000,g=Math.max(1,Math.min(4,P.grid));x.globalCompositeOperation='lighter';x.lineWidth=3/Math.sqrt(g);
+for(let q=0;q<g*g;q++){const X=W*((q%g)+.5)/g,Y=H*((q/g|0)+.5)/g,R=Math.min(W,H)*.37/g,a=P.tilt(t,q);for(let i=0;i<P.rings;i++){const l=((i+.5)/P.rings-.5)*Math.PI,r=Math.cos(l)*R,y0=Math.sin(l)*R;x.beginPath();for(let k=0;k<=64;k++){const u=k/64*6.2832+t*P.speed*2;let px=Math.cos(u)*r,pz=Math.sin(u)*r,py=y0+Math.sin(u*3+t*P.speed*5+i*.4)*R*.035;const y=py*Math.cos(a.x)-pz*Math.sin(a.x),X2=px*Math.cos(a.z)-y*Math.sin(a.z),Y2=px*Math.sin(a.z)+y*Math.cos(a.z);x.lineTo(X+X2,Y+Y2)}x.strokeStyle=P.color(i,P.rings,t,q);x.stroke()}}requestAnimationFrame(F)})(0)</script></html>

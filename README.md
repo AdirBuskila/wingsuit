@@ -8,12 +8,14 @@
 <a href="#install">Install</a> · <a href="#what-you-can-say">What you can say</a> · <a href="#the-brakes">The brakes</a> · <a href="#how-it-gets-this-fast">How it works</a> · <a href="#limits">Limits</a>
 </p>
 
-<p align="center"><img src="assets/demo.gif" width="820" alt="Wingsuit opening Notepad, typing, and using Calculator by voice"></p>
-<p align="center"><sub>Real app, real speed, not sped up. The commands are played by a synthetic voice so you can <a href="tools/demo.py">reproduce the recording</a>.</sub></p>
+<p align="center"><a href="https://github.com/AdirBuskila/wingsuit/releases/latest"><img src="assets/demo.gif" width="820" alt="Wingsuit sorting an inbox, changing code and playing a game by voice"></a></p>
+<p align="center"><sub>Real app, real speed, with the gaps between commands trimmed. The pages are <a href="tools/stage">staged demo pages</a> and the voice is synthetic, so you can <a href="tools/film.py">film it again yourself</a>. <a href="https://github.com/AdirBuskila/wingsuit/releases/latest">Watch the full video with sound.</a></sub></p>
 
 OpenAI launched Skydive on December 14, and it's Mac-only for now. Windows users got a "later".
 
-Wingsuit is the answer for the rest of us: free, open source, built for Windows. Hold **right Ctrl**, say what you want, let go.
+Wingsuit is the answer for the rest of us: free, open source, built for Windows. Hold **right Ctrl**, say what you want, let go. Or tap it twice and just keep talking.
+
+**Good to know first:** it understands English only, and the bigger requests use Claude through your own API key. In our tests one request cost between $0.0002 and $0.0015. The simple commands are free and need no account.
 
 ## The numbers
 
@@ -27,6 +29,8 @@ Measured on a laptop (Ryzen 9 5900HX, speech runs on the CPU), from letting go o
 | "Click seven" | 240 ms |
 | "Open Calculator" | 418 ms |
 | "Open Notepad" | 669 ms |
+
+In live mode, where you don't hold a key, add about half a second: it has to be sure you've finished talking. Requests that go to Claude took 3 to 4 seconds after the last word in the video above.
 
 About 90 ms of each is a deliberate wait, so your last word isn't clipped. These are single runs: `bench/live.py` gets you your own.
 
@@ -44,15 +48,27 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1
 
 Then open **Wingsuit** from the Start menu. The installer downloads about 110 MB of speech models, plus Python libraries, and checks each model against a fixed checksum.
 
-Simple commands work right away, offline, with no account. For everything else, right-click the pill and add a [Claude API key](https://platform.claude.com). It's stored in Windows Credential Manager, and you pay Anthropic directly for what you use.
+Simple commands work right away, offline, with no account. For everything else, right-click the flyer and add a [Claude API key](https://platform.claude.com). It's stored in Windows Credential Manager, and you pay Anthropic directly for what you use.
 
 ## What you can say
 
-**Instant, on your PC:** open or switch to an app · type anything · click a button by its name · press any shortcut · scroll · tabs, back, refresh · copy, paste, undo · volume and music · search Google or YouTube · close, minimize, maximize · chain two, like "open Notepad and type hello"
+**Instant, on your PC:** open or switch to an app · type anything · click a button by its name · press any shortcut · scroll, and keep scrolling until you say stop · tabs, back, refresh · copy, paste, undo · volume and music · search Google or YouTube · close, minimize, maximize · record the screen for 10 seconds · put a note on the screen · chain two, like "open Notepad and type hello"
 
-**Anything else goes to Claude**, which reads the window in front of you and does the steps: "open the email from Dana", "turn on dark mode in settings", "sort these files by date".
+**Anything else goes to Claude**, which reads the window in front of you and does the steps:
 
-**Hands-free:** click the pill, then start with "Wingsuit…"
+- "What should I prioritize in my inbox? Show me a list." The answer floats on your screen as a card.
+- "Take a screenshot of the chart and attach it in a reply to Leah."
+- "Make the orb red and blue, and have it rotate."
+- "Play this game for me for about ten seconds." Then, while it plays: "Go faster."
+- "From now on, every time I snap my fingers, hit send."
+
+## The flyer
+
+The little flyer at the top of the screen is the whole interface. Its wings move with your voice, and it flies to whatever it's clicking, so you always see what's about to happen. Drag it wherever you like.
+
+- **Hold right Ctrl** to talk, let go to run.
+- **Tap right Ctrl twice, or click the flyer,** for live mode: it keeps listening, and you can change your mind while it works.
+- **Right-click it** for settings, your API key and what you've spent on Claude this month.
 
 ## The brakes
 
@@ -84,10 +100,11 @@ There are no keyboard or mouse hooks, so nothing sits in the path of your own ty
 
 ## Limits
 
-This is a day-old project, so here's what to expect:
+This is a very new project, so here's what to expect:
 
 - English only for now.
-- The instant commands are tested on a real desktop. The Claude side passes its tests against a simulated Claude, but it hasn't had real-world use yet. Expect rough edges there.
+- It was tested on one Windows 10 laptop, with a synthetic voice. Live mode, finger snaps and the webcam need more testing with real microphones, rooms and cameras. If one of them fails for you, that's a useful bug report.
+- Claude can get things wrong. In testing it sometimes needed a second try on long requests with several steps.
 - The speech model is small and fast, and it sometimes mishears short words. Wingsuit fixes the common slips ("note pad", "flick seven").
 - It can't control windows running as administrator. Windows forbids it.
 - Some apps and games don't describe their buttons, so those need Claude and a screenshot.

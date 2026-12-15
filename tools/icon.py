@@ -1,6 +1,6 @@
 """Draws the Wingsuit icon: a flyer in a wingsuit whose wings are a sound wave.
 
-The bars are the same ones that move in the pill while you talk.
+The bars are the same ones that move in the flyer while you talk.
 Usage: python -m tools.icon [--sheet]
 """
 from __future__ import annotations

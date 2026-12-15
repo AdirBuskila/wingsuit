@@ -1,0 +1,14 @@
+name: Something didn't work
+description: A command that was misheard, did the wrong thing, or did nothing
+body:
+  - type: input
+    id: said
+    attributes: {label: What did you say?, placeholder: "Open Notepad"}
+    validations: {required: true}
+  - type: textarea
+    id: happened
+    attributes: {label: What happened, and what did you expect?, description: "Please remove anything private before you paste text or screenshots."}
+    validations: {required: true}
+  - type: input
+    id: system
+    attributes: {label: Windows version and microphone, placeholder: "Windows 11, laptop mic"}

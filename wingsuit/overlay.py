@@ -1,8 +1,8 @@
 """What you see: the flyer, the words under it, floating cards, and the lit screen edge.
 
 The flyer rests at the top of the screen, moves with your voice, and flies to whatever
-Wingsuit is working on. None of these windows ever takes focus, and all are hidden from screenshots so Claude
-never sees or clicks its own interface.
+Wingsuit is working on. None of these windows ever takes focus. The Veil
+clears them for the moment a screenshot is taken, so Claude never sees or clicks its own interface.
 """
 from __future__ import annotations
 
@@ -23,6 +23,7 @@ BASE = (Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool | Qt.WindowDo
 
 
 def _hide_from_capture(w: QWidget) -> None:
+    """Keeps the overlay out of other programs' recordings. Windows 10 refuses this for see-through windows."""
     if not os.environ.get("WINGSUIT_SHOW_IN_CAPTURE"):
         ctypes.windll.user32.SetWindowDisplayAffinity(int(w.winId()), 0x11)
 

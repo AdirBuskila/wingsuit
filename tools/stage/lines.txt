@@ -1,0 +1,12 @@
+01inbox|What should I prioritize in my inbox? Show me a list.
+02trail|Switch to trail guide.
+03scroll|Keep scrolling.
+04stop|Stop.
+05chart|Take a screenshot of the elevation chart, and attach it in a reply to Leah's email. Tell her I'm super down for the hike, but five days is way too ambitious. Six or seven, and I'm in. Don't send it yet.
+06snap|From now on, every time I snap my fingers, hit send.
+07yes|Yes.
+08orb|Make the orb red and blue, and have it rotate across different axes.
+09grid|Now give me a two by two grid, with four different colored orbs.
+10game|Play this game for me for about ten seconds.
+11faster|Go faster. As fast as you possibly can.
+01close|Close the card.

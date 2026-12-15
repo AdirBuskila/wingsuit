@@ -179,9 +179,6 @@ Each instant command gets a line in `tests/test_logic.py`, plus a similar senten
 ## Not verified
 
 - A real microphone and the right Ctrl key. The end-to-end test used a synthetic voice and the real speech model.
-- Desmos blocks on screen. The test app had no community plugins.
-- Several vaults open at once, and starting Obsidian from closed.
-- How an English table looks in a vault set to right-to-left.
 - Once in five runs, a new canvas showed no cards within two seconds. It did not happen again and the cause is unknown. Wingsuit says it could not see the result when that happens.
 
 ## Changes while building
@@ -190,6 +187,7 @@ Each instant command gets a line in `tests/test_logic.py`, plus a similar senten
 - **The checks run in a hidden frame.** Loading the math engine straight into the window could have bypassed Obsidian's own settings for it.
 - **Claude lists the cards of a canvas, and Wingsuit places them**, so nothing overlaps.
 - **"Open note" with several matches** shows a card of names.
+- **New notes carry no title line**, because Obsidian already shows the file's name as the title. If that is turned off in Obsidian, the line is added.
 
 ## Decisions made
 

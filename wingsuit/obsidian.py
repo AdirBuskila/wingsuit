@@ -140,9 +140,10 @@ return red?'unknown command '+red.getAttribute('data-latex'):''
 _SEEN = """const root=()=>app.workspace.activeLeaf.view.containerEl;
 const look=()=>({path:app.workspace.getActiveFile()?.path||'',
 drawn:root().querySelectorAll('.mermaid svg,mjx-container,.canvas-node').length,
+code:[...root().querySelectorAll('.cm-line')].some(l=>/^(```mermaid|[$][$])/.test(l.textContent.trim())),
 bad:root().querySelectorAll('mjx-merror,.mermaid-error').length});
 const end=Date.now()+data.wait;let s=look();
-while(Date.now()<end&&!(s.path===data.path&&(s.drawn||s.bad))){await new Promise(r=>setTimeout(r,60));s=look()}
+while(Date.now()<end&&!(s.path===data.path&&(s.drawn&&!s.code||s.bad))){await new Promise(r=>setTimeout(r,60));s=look()}
 return JSON.stringify(s)"""
 
 # The command search:open shows the results too, but in 1.15.1 it never answers.
@@ -295,6 +296,21 @@ class Notes:
                 continue
         raise NoteError("too many notes have that name")
 
+    def _titled(self, title: str, text: str) -> str:
+        """One title on the page. Obsidian shows the file's name as one, unless the user turned that off."""
+        front = re.match(r"---\n.*?\n---\n+", text, re.S)
+        at = front.end() if front else 0
+        head, body = text[:at], text[at:]
+        if not title:
+            return text
+        if (self.settings(self.vault()[1], "app.json") or {}).get("showInlineTitle") is False:
+            return text if re.search(r"^# ", text, re.M) else f"{head}# {title}\n\n{body}"
+        first = re.match(r"\s*# (.+)\n+", body)
+        if first and file_name(first[1]).casefold() == file_name(title).casefold():
+            body = body[first.end():]
+        # The cursor starts on the first line, and Obsidian shows the source of a block that has the cursor.
+        return head + ("\n" if re.match(r"```|\$\$|\||>", body) else "") + body
+
     def append(self, path: Path, text: str) -> None:
         """Adds at the end without rewriting the file, so typing not saved yet survives."""
         if path.suffix.lower() != ".md":
@@ -365,7 +381,9 @@ class Notes:
         """Whether a diagram, formula or card shows. None when that can't be told."""
         k, root = self.vault()
         s = self._ask(self.cli.script, k, _SEEN, {"path": path.relative_to(root).as_posix(), "wait": int(wait * 1000)})
-        return None if not s or not (s["drawn"] or s["bad"]) else not s["bad"]
+        if not s or not (s["bad"] or s["drawn"] and not s["code"]):  # code: a block shows as its source, with the cursor in it
+            return None
+        return not s["bad"]
 
     def daily(self) -> None:
         k, root = self.vault()
@@ -440,11 +458,7 @@ class Notes:
                     raise NoteError(f"nothing was written. {e}") from None
             elif text.strip():
                 text = self.check(text, bool(step.get("fallback")))
-                if title and not re.search(r"^# ", text, re.M):
-                    front = re.match(r"---\n.*?\n---\n+", text, re.S)
-                    at = front.end() if front else 0
-                    text = f"{text[:at]}# {title}\n\n{text[at:]}"
-                text += "\n"
+                text = self._titled(title, text) + "\n"
             alive()
             path = self.create(title or f"Note {datetime.now():%Y-%m-%d %H%M}", text, ".canvas" if op == "canvas" else ".md")
             self.open(path)
@@ -616,7 +630,7 @@ def tool(plugins: set[str]) -> dict:
             'xychart-beta: lines title "…", x-axis ["Mon", "Tue"], y-axis "Minutes" 20 --> 40, then line [31, 29] or bar [..]. '
             "Formulas and every bit of math: LaTeX, $…$ in a line and $$…$$ on their own line, never characters such as x² or √. One key point: a callout, > [!tip] Title. " + extra +
             "Other plugin blocks, and 3D models, can't be shown here: use the nearest of these and say so. No drawings made of characters.\n"
-            "Style: one # title, short ## sections, plain words, only what was asked. Mermaid: put labels in double quotes, "
+            "Style: no # title, since Obsidian shows the note's name as one; short ## sections, plain words, only what was asked. Mermaid: put labels in double quotes, "
             "never name a box end. In JSON, write each LaTeX backslash twice.\n"
             "Numbers must come from the user, the screen or the note. If you don't have them, read the open note; if they are not there, ask. Never make them up.\n"
             "The text is checked first, and nothing is written if a block would not render: fix what the error names and send it again.\n"

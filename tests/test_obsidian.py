@@ -20,6 +20,7 @@ class FakeCli(obsidian.Cli):
 
     def __init__(self, root, on=True):
         super().__init__()
+        self.raw = False
         self.root, self.on, self.active, self.sent, self.bad = root, on, "", [], {}
 
     def send(self, args, timeout):
@@ -45,7 +46,7 @@ class FakeCli(obsidian.Cli):
         if body is obsidian._CHECK:
             return [next((why for part, why in self.bad.items() if part in src), "") for _, src in data]
         if body is obsidian._SEEN:
-            return {"path": data["path"], "drawn": 1, "bad": 0}
+            return {"path": data["path"], "drawn": 1, "bad": 0, "code": self.raw}
         return 1
 
 
@@ -80,8 +81,22 @@ def do(notes, **step):
 def test_a_new_note_lands_in_its_folder_and_opens(notes, vault):
     done, out = do(notes, op="create", title="Photosynthesis", text=f"{FLOW}\n\n$$E=mc^2$$")
     text = (vault / "Wingsuit" / "Photosynthesis.md").read_text("utf-8")
-    assert text.startswith("# Photosynthesis\n\n```mermaid") and done == "made Photosynthesis" and "shows it" in out
+    assert text.startswith("\n```mermaid") and done == "made Photosynthesis" and "shows it" in out
     assert notes.cli.active == "Wingsuit/Photosynthesis.md"
+
+
+@pytest.mark.parametrize("inline, text, want", [
+    (True, "# plan\n\nx", "x\n"), (True, "# Other\n\nx", "# Other\n\nx\n"), (True, "---\na: 1\n---\n# Plan\n\nx", "---\na: 1\n---\nx\n"),
+    (False, "x", "# Plan\n\nx\n"), (False, "# Plan\n\nx", "# Plan\n\nx\n")])
+def test_a_note_shows_its_title_once(notes, vault, inline, text, want):
+    (vault / ".obsidian" / "app.json").write_text(json.dumps({"showInlineTitle": inline}), "utf-8")
+    do(notes, op="create", title="Plan", text=text)
+    assert (vault / "Wingsuit" / "Plan.md").read_text("utf-8") == want
+
+
+def test_source_on_screen_does_not_count_as_drawn(notes):
+    notes.cli.raw = True
+    assert "could not see" in do(notes, op="create", title="P", text=FLOW)[1]
 
 
 def test_a_taken_name_gets_a_number(notes, vault):
@@ -103,7 +118,7 @@ def test_names_windows_and_links_can_use(title, want):
 
 def test_frontmatter_stays_first(notes, vault):
     do(notes, op="create", title="T", text="---\ntags: [a]\n---\n\nBody")
-    assert (vault / "Wingsuit/T.md").read_text("utf-8") == "---\ntags: [a]\n---\n\n# T\n\nBody\n"
+    assert (vault / "Wingsuit/T.md").read_text("utf-8") == "---\ntags: [a]\n---\n\nBody\n"
 
 
 def test_a_canvas(notes, vault):

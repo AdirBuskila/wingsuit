@@ -1,5 +1,5 @@
 """Real Obsidian with its own profile and a copy of the test vault. Your own vaults are never touched.
-Usage: python -m bench.obsidian_live [claude | voice]
+Usage: python -m bench.obsidian_live [claude | voice | more]
 claude sends a dozen requests to Claude, for about a cent. voice speaks a few and runs the whole app."""
 import ctypes as C, json, os, re, shutil, subprocess, sys, tempfile, threading, time
 from ctypes import wintypes as W
@@ -45,10 +45,10 @@ notes = obsidian.Notes(cli=cli); yes = [True]; asked = []
 hands = Hands(None, type("E", (), {"snapshot": lambda s, *a: Snapshot()})(), lambda why: asked.append(why) or yes[0], lambda *a: None); hands.notes = notes
 def do(**step):
     t = time.perf_counter(); r = hands.run([{"do": "note", **step}], Snapshot()); return r, round((time.perf_counter() - t) * 1000)
-def js(body): return cli.script("", body)
+def js(body, data=None): return cli.script("", body, data)
 STATE = """const c=app.workspace.activeLeaf.view.containerEl;const n=(q)=>c.querySelectorAll(q).length;
 return JSON.stringify({path:app.workspace.getActiveFile()?.path,hidden:document.hidden,nodes:app.workspace.activeLeaf.view.canvas?.nodes?.size,mermaid:n('.mermaid svg'),math:n('mjx-container'),bad:n('mjx-merror,.mermaid-error'),
-table:n('table'),callout:n('.callout'),cards:n('.canvas-node'),raw:n('pre>code[class*=mermaid],.cm-line.HyperMD-codeblock')})"""
+table:n('table'),callout:n('.callout'),cards:n('.canvas-node'),titles:n('.inline-title')+n('.HyperMD-header-1'),raw:n('pre>code[class*=mermaid],.cm-line.HyperMD-codeblock')})"""
 
 DEMO = r"""```mermaid
 flowchart TD
@@ -68,7 +68,9 @@ $$6CO_2 + 6H_2O \xrightarrow{\text{light}} C_6H_{12}O_6 + 6O_2$$
 
 def stage():
     r, ms = do(op="create", title="Photosynthesis", text=DEMO); s = js(STATE)
-    check("the demo note renders", r.ok and s["mermaid"] and s["math"] and s["table"] and s["callout"] and not s["bad"] and not s["raw"], f"{ms} ms {s} {r.error}{r.output}")
+    check("the demo note renders", r.ok and s["mermaid"] and s["math"] and s["table"] and s["callout"] and not s["bad"] and not s["raw"] and s["titles"] == 1, f"{ms} ms {s} {r.error}{r.output}")
+    js("app.workspace.activeEditor.editor.setCursor(2);return '1'"); time.sleep(.5)
+    check("source on screen is not taken for a drawing", notes.drawn(VAULT / "Wingsuit/Photosynthesis.md", .5) is None, str(js(STATE)))
     for kind, text in (("mermaid", "flowchart TD\n start --> end"), ("mermaid", "sequenceDiagram\n A->>B hi"), ("math", r"\frac{1}{"), ("math", r"\notacommand x")):
         r, ms = do(op="create", title="Broken", text=f"```mermaid\n{text}\n```" if kind == "mermaid" else f"$${text}$$")
         check(f"refused: {text[:24]!r}", not r.ok and not (VAULT / "Wingsuit/Broken.md").exists(), f"{ms} ms | {r.error[:150]}")
@@ -157,6 +159,49 @@ def voice():
         text = "".join(f.read_text("utf-8") for f in (VAULT / "Daily").glob("*.md")) if "task" in line else p.read_text("utf-8")
         check(line, re.search(want, text) and not st["bad"] and ("budget" not in line or p.stem == "Budget"), f"\n     heard {heard!r}, {pilot.last.get('path')}, {ms} ms, ${pilot.last.get('cost') or 0}, {spoken[-1]}\n     {st}")
 
+def shot(name):
+    """The test window as a picture, only while it is the one in front."""
+    from PIL import Image; from mss import mss
+    from wingsuit.screen import window_rect
+    w = control.foreground(); out = next((a[6:] for a in sys.argv if a.startswith("shots=")), "")
+    if not out or not any(v in control.title_of(w) for v in ("wingsuit-test", "wingsuit-other")): return print("     no picture,", control.title_of(w)[:40] if out else "shots= not given")
+    l, t, r, b = window_rect(w)
+    with mss() as s: g = s.grab({"left": max(l, 0), "top": max(t, 0), "width": r - max(l, 0), "height": b - max(t, 0)})
+    Image.frombytes("RGB", g.size, g.rgb).save(Path(out) / f"{name}.png")
+
+def more():
+    """Plugins (plugins=FOLDER copies one from a vault), a right-to-left vault, two vaults, and a start from closed."""
+    global app
+    src = next((Path(a[8:]) for a in sys.argv if a.startswith("plugins=")), None)
+    if src:
+        shutil.copytree(src, VAULT / ".obsidian/plugins" / src.name); [os.chmod(d, 0o777) for d, *_ in os.walk(VAULT / ".obsidian/plugins")];  # read-only folders would be left behind
+        js("await app.plugins.setEnable(true);await app.plugins.loadManifests();return '1'")
+        js("await app.plugins.enablePluginAndSave(data);return '1'", src.name); print("     plugins on:", js("return JSON.stringify([...app.plugins.enabledPlugins])")); (VAULT / ".obsidian/community-plugins.json").write_text(json.dumps([src.name]))
+        for lang, body in (("desmos-graph", "left=-5; right=5; bottom=-5; top=5;\n---\ny=x^2"), ("desmos-graph-3d", "z=x^2+y^2")):
+            r, ms = do(op="create", title=lang, text=f"```{lang}\n{body}\n```"); time.sleep(6)
+            seen = js("const c=app.workspace.activeLeaf.view.containerEl;const b=c.querySelector('.block-language-" + lang + "');return JSON.stringify(b?{children:b.querySelectorAll('*').length,text:b.innerText.slice(0,120),height:b.offsetHeight}:null)")
+            check(f"{lang} is drawn by the plugin", r.ok and seen and seen["height"] > 100, f"{seen} {r.error}"); shot(lang)
+    js("app.vault.setConfig('rightToLeft',true);return '1'"); r, _ = do(op="create", title="Laptops", text="Which one is lighter?\n\n| Laptop | Price | Weight |\n| --- | --- | --- |\n| Aero 14 | $999 | 1.2 kg |\n| Nova Pro 16 | $1,499 | 2.1 kg |")
+    time.sleep(1); print("     first column left of the last one:", js("const h=[...app.workspace.activeLeaf.view.containerEl.querySelectorAll('th')].filter(e=>e.offsetHeight);return JSON.stringify(h.length?[h[0].getBoundingClientRect().x<h[h.length-1].getBoundingClientRect().x,getComputedStyle(h[0]).direction]:null)")); shot("rtl")
+    other = HOME / "wingsuit-other"; (other / ".obsidian").mkdir(parents=True); (other / "Elsewhere.md").write_text("# Elsewhere\n", "utf-8")
+    js("app.vault.setConfig('rightToLeft',false);return '1'"); subprocess.run(["taskkill", "/PID", str(app.pid), "/T", "/F"], capture_output=True); time.sleep(2)
+    reg = json.loads(obsidian.REGISTRY.read_text("utf-8")); reg["vaults"]["b" * 16] = {"path": str(other), "ts": 2}; reg["vaults"]["a" * 16]["open"] = True; obsidian.REGISTRY.write_text(json.dumps(reg), "utf-8")
+    uri = "obsidian://open?path=" + obsidian.quote(str(VAULT / "Runs.md"), safe=""); app = subprocess.Popen([str(APP), f"--user-data-dir={PROFILE}", uri], stdout=-3, stderr=-3)  # what Windows does with a link when Obsidian is closed
+    t, st = time.perf_counter(), {}
+    while time.perf_counter() - t < 25 and st.get("path") != "Runs.md":
+        time.sleep(.5)
+        try: st = js(STATE) or {}
+        except obsidian.NoteError: pass
+    check("a link starts Obsidian at the right note", st.get("path") == "Runs.md", f"{time.perf_counter() - t:.1f} s {st}")
+    check("the open vault is used", notes.vault()[1] == VAULT)
+    cli.send(["obsidian://open?path=" + obsidian.quote(str(other / "Elsewhere.md"), safe="")], 10); time.sleep(5)
+    for w in control.windows():
+        if w["exe"] == "obsidian" and "wingsuit-other" in w["title"]: control.focus(w["hwnd"])
+    time.sleep(1); check("after switching, the other vault is used", notes.vault()[1] == other, str(notes.vault()[1].name))
+    r, _ = do(op="say", text="Buy milk"); check("words go to the note open there", "Buy milk" in (other / "Elsewhere.md").read_text("utf-8"), r.error)
+    notes.wanted = "wingsuit-test"; r, _ = do(op="create", title="Chosen", text="x"); check("a vault from the settings wins", (VAULT / "Wingsuit/Chosen.md").exists(), f"{r.done} {r.error}")
+    time.sleep(1); check("and its window comes to the front", "wingsuit-test" in control.title_of(control.foreground()), control.title_of(control.foreground())[:40] if "wingsuit" in control.title_of(control.foreground()) else "another window")
+
 app = subprocess.Popen([str(APP), f"--user-data-dir={PROFILE}"], stdout=-3, stderr=-3)
 try:
     for _ in range(40):
@@ -164,7 +209,10 @@ try:
         try:
             if js(obsidian._ACTIVE): break
         except obsidian.NoteError: pass
-    (claude if "claude" in sys.argv else voice if "voice" in sys.argv else stage)()
+    (claude if "claude" in sys.argv else voice if "voice" in sys.argv else more if "more" in sys.argv else stage)()
 finally:
     print(f"{sum(results)}/{len(results)} passed"); subprocess.run(["taskkill", "/PID", str(app.pid), "/T", "/F"], capture_output=True)
-    time.sleep(1); shutil.rmtree(HOME, ignore_errors=True)
+    for _ in range(20):
+        time.sleep(.5); shutil.rmtree(HOME, ignore_errors=True)
+        if not HOME.exists(): break
+    else: print("left behind:", HOME)

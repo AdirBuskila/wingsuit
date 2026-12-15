@@ -10,12 +10,13 @@ from dataclasses import dataclass, field
 from typing import Callable
 from urllib.parse import quote_plus, urlparse
 
-from . import capture, control, games, safety
+from . import capture, control, games, obsidian, safety
 from .screen import Element, Eyes, Snapshot, window_rect
 
 STEPS = ("click", "double_click", "right_click", "drag", "type", "key", "scroll", "open", "switch",
          "window", "url", "volume", "wait", "powershell", "repeat", "capture", "record", "card",
          "sudoku", "snake")
+NOTE = "note"  # a step for Obsidian; Claude reaches it through its own tool, not through act
 
 
 class Stopped(Exception):
@@ -47,6 +48,8 @@ class Hands:
         self.drafts: re.Pattern | None = None  # the same, but only until something has been typed
         self.typed = False
         self.snap = Snapshot()
+        self.notes = obsidian.Notes()
+        self.notes.card = lambda title, text: self.card(title, text)
 
     def run(self, steps: list[dict], snap: Snapshot | None = None) -> Result:
         res = Result()
@@ -62,10 +65,10 @@ class Hands:
                         # Claude sometimes puts the name in a neighbouring field.
                         name = next((step[k] for k in ("title", "window", "name", "text", "search") if step.get(k)), "")
                         step = dict(step, app=str(name))
-                    if do not in STEPS:
+                    if do not in STEPS and do != NOTE:
                         raise StepError(f"unknown action {do!r}")
                     res.done.append(getattr(self, f"_do_{do}")(step, res))
-                except (StepError, ValueError, TypeError, control.InputBlocked, OSError) as e:
+                except (StepError, ValueError, TypeError, control.InputBlocked, OSError, obsidian.NoteError) as e:
                     res.ok, res.error = False, f"step {i + 1} ({step.get('do')}) failed: {e}"
                     break
         finally:
@@ -415,6 +418,14 @@ class Hands:
         title, text = str(step.get("title") or "").strip(), str(step.get("text") or "").strip()
         self.card(title, text)
         return "showed the card" if title or text else "closed the cards"
+
+    def _do_note(self, step, res) -> str:
+        self._gate(step, None)
+        done, out = self.notes.do(step, self._alive, lambda text: self.show(text, None))
+        res.output += out
+        if step.get("op") not in ("read", "task"):
+            self._refresh()  # Obsidian is in front now, and the next step is judged by what has the cursor
+        return f"{done}. {self.notes.said}" if self.notes.said else done
 
     def _do_open(self, step, res) -> str:
         name = str(step.get("app") or "").strip()

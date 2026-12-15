@@ -7,6 +7,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from . import obsidian
 from .screen import Element, Snapshot
 
 ALLOW, CONFIRM, BLOCK = "allow", "confirm", "block"
@@ -48,6 +49,8 @@ def _field(el: Element | None) -> str:
 def check(step: dict, snap: Snapshot, target: Element | None) -> Verdict:
     """Judge one step against what is on screen. `target` is what a click would land on."""
     do, exe = step.get("do"), snap.exe
+    if do == "note":
+        return Verdict(*obsidian.judge(step))
     if exe in WALLETS and do in ("click", "double_click", "right_click", "drag", "type", "key"):
         return Verdict(BLOCK, _WALLET_MSG)
     if do == "right_click":

@@ -1,7 +1,7 @@
 """Logic that must hold without touching the real screen."""
 import pytest
 
-from wingsuit import control, reflex, safety
+from wingsuit import control, obsidian, reflex, safety
 from wingsuit.core import WAKE
 from wingsuit.screen import Element, Snapshot
 
@@ -16,6 +16,8 @@ class FakeApps:
 @pytest.fixture(autouse=True)
 def no_windows(monkeypatch):
     monkeypatch.setattr(control, "find_window", lambda q, cutoff=82: {"title": "Spotify", "hwnd": 1} if q == "spotify" else None)
+    monkeypatch.setattr(obsidian, "available", lambda: True)
+    monkeypatch.setattr(reflex, "_known_note", lambda name: name.lower() in ("budget", "research and development"))
 
 
 def el(i, kind, name, rect=(0, 0, 50, 20), **kw):
@@ -168,3 +170,45 @@ def test_numbers_match_buttons_either_way(said, button):
 def test_games_played_without_claude(said, title, want):
     r = reflex.parse(said, FakeApps(), Snapshot(1, title, "chrome", []))
     assert (r.steps[0]["do"] if r else None) == want
+
+
+def note(op, **kw):
+    return [{"do": "note", "op": op, **kw}]
+
+
+@pytest.mark.parametrize("said, want", [
+    ("New note.", note("create", title="")),
+    ("Create a new note called shopping", note("create", title="Shopping")),
+    ("make a note called Budget", note("create", title="Budget")),
+    ("Open the note Budget.", note("open", note="Budget")),
+    ("open my budget note", note("open", note="budget")),
+    ("open note research and development", note("open", note="research and development")),
+    ("Open today's note", note("daily")), ("open my daily note", note("daily")),
+    ("Search my vault for pizza", note("search", text="pizza")), ("search vault for pizza", note("search", text="pizza")),
+    ("search my notes for pizza", note("search", text="pizza")), ("find pizza in my notes", note("search", text="pizza")),
+    ("Add to this note: buy milk and eggs", note("say", text="Buy milk and eggs")), ("append buy milk", note("say", text="Buy milk")),
+    ("Ed to this note buy milk", note("say", text="Buy milk")),
+    ("Add a task to call Dana", note("task", text="Call Dana")), ("at a task to call Dana", note("task", text="Call Dana")), ("add a to-do: buy milk and eggs", note("task", text="Buy milk and eggs")),
+    ("open note budget and type hello", note("open", note="budget") + [{"do": "type", "text": "hello"}]),
+    ("take a note that the gate code changed", [{"do": "card", "title": "Note", "text": "The gate code changed"}]),
+    ("make a note that the gate code changed", [{"do": "card", "title": "Note", "text": "The gate code changed"}]),
+])
+def test_note_commands(said, want):
+    assert steps(said) == want
+
+
+@pytest.mark.parametrize("said", [
+    "make a note with a flowchart of how photosynthesis works and the main equation",
+    "make a note comparing these three laptops as a table", "add a flowchart of the login flow", "write the quadratic formula",
+    "chart my last five run times", "new note called Budget with a table of costs", "open note recipes", "open my latest note",
+    "add to this note a table of prices", "append a summary", "append this to my note", "add a task list for the trip",
+    "add a task to call Dana and then do the dishes", "add a task for tomorrow", "open note recipes and type hello",
+])
+def test_notes_that_need_claude(said):
+    assert steps(said) is None
+
+
+def test_without_a_vault_nothing_changes(monkeypatch):
+    monkeypatch.setattr(obsidian, "available", lambda: False)
+    assert steps("make a note with two eggs") == [{"do": "card", "title": "Note", "text": "With two eggs"}]
+    assert steps("new note") is None

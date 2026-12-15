@@ -12,7 +12,7 @@ from urllib.parse import quote_plus
 
 from rapidfuzz import fuzz
 
-from . import control
+from . import control, obsidian
 from .screen import Snapshot
 
 
@@ -157,6 +157,16 @@ def _parse(t: str, apps, snap: Snapshot | None) -> Reflex | None:
     return None
 
 
+notes = obsidian.Notes()  # the app puts its own here, with the vault from the settings
+
+
+def _known_note(name: str) -> bool:
+    try:
+        return bool(notes.find(name))
+    except obsidian.NoteError:
+        return False
+
+
 def _key(keys: str, times: int = 1) -> Reflex:
     return Reflex([{"do": "key", "keys": keys, "times": times}])
 
@@ -165,6 +175,11 @@ def _single(t: str, apps, snap: Snapshot | None) -> Reflex | None:
     low = t.lower()
     if low in KEYS:
         return _key(KEYS[low])
+    if obsidian.available():
+        if step := obsidian.parse(t, _known_note):
+            return Reflex([step])
+        if obsidian.FOR_CLAUDE.match(t):
+            return None
     now = datetime.now()
     if low in ("what time is it", "what's the time", "what is the time"):
         return Reflex(say=f"It's {now.hour % 12 or 12}:{now:%M %p}")

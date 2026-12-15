@@ -272,6 +272,9 @@ class Pill(QWidget):
         self.state, self.text = state, text
         self.flyer.set(state)
         self.until = time.monotonic() + hold if hold else 0.0
+        if self._words():
+            w, h = self._goal()
+            self.w_now, self.h_now = max(w, self.w_now), max(h, self.h_now)
         self.timer.start()
         self.update()
 

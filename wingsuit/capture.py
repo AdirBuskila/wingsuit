@@ -242,11 +242,15 @@ def webcam() -> str:
     with _camera_lock:
         cam = _open_camera()
         try:
-            frames = [f for ok, f in (cam.read() for _ in range(5)) if ok]
+            frames, end = [], time.monotonic() + 4
+            while len(frames) < 5 and time.monotonic() < end:
+                ok, f = cam.read()
+                if ok and f.std() > 4:  # a camera that just woke up sends black frames first
+                    frames.append(f)
         finally:
             cam.release()
     if not frames:
-        raise OSError("the camera gave no picture")
+        raise OSError("the camera is on but its picture is blank. Its cover may be closed, or its privacy key may be on")
     best = max(frames, key=lambda f: cv2.Laplacian(cv2.cvtColor(f, cv2.COLOR_BGR2GRAY), cv2.CV_64F).var())
     return base64.b64encode(cv2.imencode(".jpg", best, [cv2.IMWRITE_JPEG_QUALITY, 85])[1].tobytes()).decode()
 

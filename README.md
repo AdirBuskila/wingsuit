@@ -11,6 +11,19 @@
 <p align="center"><a href="https://github.com/AdirBuskila/wingsuit/releases/latest"><img src="assets/demo.gif" width="820" alt="Wingsuit sorting an inbox, changing code and playing a game by voice"></a></p>
 <p align="center"><sub>Real app, real speed, with the gaps between commands trimmed. The pages are <a href="tools/stage">staged demo pages</a> and the voice is synthetic, so you can <a href="tools/film.py">film it again yourself</a>. <a href="https://github.com/AdirBuskila/wingsuit/releases/latest">Watch the full video with sound.</a></sub></p>
 
+## It plays, too
+
+Say "Solve this Sudoku" or "Play this game" and take your hands off the keyboard.
+
+<table align="center"><tr>
+<td align="center"><img src="assets/sudoku.gif" width="480" alt="An easy Sudoku filling itself in, number by number, with no mistakes"><br><b>"Solve this Sudoku."</b><br><sub>Read, solved and typed in under 13 seconds. 0 mistakes.</sub></td>
+<td align="center"><img src="assets/snake.gif" width="341" alt="A long snake steering itself from apple to apple in Google's Snake"><br><b>"Play this game."</b><br><sub>32 apples in a minute, and still going.</sub></td>
+</tr></table>
+
+<p align="center"><sub>Real time, on sudoku.com and Google's Snake. Wingsuit's own game code is playing, recorded in a background browser, so the flyer isn't in the picture. No AI calls: your PC does the seeing, solving and steering.</sub></p>
+
+## Why
+
 OpenAI launched Skydive on December 14, and it's Mac-only for now. Windows users got a "later".
 
 Wingsuit is the answer for the rest of us: free, open source, built for Windows. Hold **right Ctrl**, say what you want, let go. Or tap it twice and just keep talking.
@@ -105,7 +118,7 @@ This is a very new project, so here's what to expect:
 
 - English only for now.
 - It was tested on one Windows 10 laptop, mostly with a synthetic voice. Live mode, finger snaps and the webcam need more testing with real microphones, rooms and cameras. If one of them fails for you, that's a useful bug report.
-- It can play 2048, Sudoku and Google's Snake. Other games that keep moving by themselves are too fast for it.
+- It can play 2048, Sudoku and Google's Snake, and it does lose at Snake sometimes. Other games that keep moving by themselves are too fast for it.
 - Claude can get things wrong. In testing it sometimes needed a second try on long requests with several steps.
 - The speech model is small and fast, and it sometimes mishears short words. Wingsuit fixes the common slips ("note pad", "flick seven").
 - It can't control windows running as administrator. Windows forbids it.

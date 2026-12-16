@@ -129,9 +129,6 @@ Then add a Claude key and ask for something bigger: "Summarize this page and sho
 - "Solve this Sudoku." It reads the board, solves it and fills it in on your PC, with no AI call when the whole board is in view.
 - "From now on, every time I snap my fingers, hit send."
 
-<p align="center"><img src="assets/claude.gif" width="720" alt="Wingsuit sorting an inbox, replying with a chart, changing code and playing a game by voice"></p>
-<p align="center"><sub>Real speed, gaps trimmed. The pages are <a href="tools/stage">staged demo pages</a> and the voice is synthetic, so you can <a href="tools/film.py">film it again yourself</a>. <a href="https://github.com/AdirBuskila/wingsuit/releases/download/v0.1.0/wingsuit-launch.mp4">Watch the full film with sound.</a></sub></p>
-
 ### Teach it your own commands
 
 Tell it once, in your own words, and it remembers, also after a restart:

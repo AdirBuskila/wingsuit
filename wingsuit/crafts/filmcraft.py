@@ -1,7 +1,7 @@
 """FilmCraft: edits the video that is open, by command and never by clicking.
 
-Written against FilmCraft 0.21.1. That version lets nobody into a window that is already open: it has
-to be started with a port and a token. So "Connect FilmCraft" starts it, and the token stays in memory.
+Written against FilmCraft 0.21.1, which only lets in the program that opened it, and wants the token with
+every request; launched.py does both.
 parse() holds the sentences that need no AI, FilmCraft runs the commands. Anything not listed is refused.
 """
 from __future__ import annotations
@@ -10,24 +10,19 @@ import base64
 import io
 import json
 import math
-import os
 import re
-import secrets
-import socket
-import subprocess
 import tempfile
 import textwrap
 import threading
 import time
-import winreg
 from pathlib import Path
-from typing import Any, Callable, NamedTuple
+from typing import Any, NamedTuple
 
 from PIL import Image
 
-from .. import control
 from .base import PREVIEW, Craft
-from .channel import REPLY_SECONDS, Channel, CraftError, Refused, folder, window_pid
+from .channel import Channel, CraftError, Refused, folder
+from .launched import Launched
 
 EXE, NAME, TESTED = "filmcraft", "FilmCraft", "0.21.1"
 TICKS = 254_016_000_000  # FilmCraft's time unit, per second
@@ -587,42 +582,7 @@ def _num(params: dict, key: str, low: float, high: float) -> float:
     return n
 
 
-# ------------------------------------------------------------ the connection
-
-class Door(NamedTuple):
-    """The way into the FilmCraft that we started. Only ever in memory."""
-    pid: int
-    port: int
-    token: str
-    started: float
-
-
-class Line(Channel):
-    """FilmCraft 0.21 has no handshake: the token goes with every request, to this PC only."""
-
-    def _sign_in(self) -> None:
-        pass
-
-    def call(self, method: str, params: dict | None = None, alive: Callable[[], None] = lambda: None,
-             limit: float = REPLY_SECONDS) -> Any:
-        self._n += 1
-        line = json.dumps({"id": self._n, "token": self._token.decode(), "method": method, "params": params or {}}) + "\n"
-        try:
-            self._sock.settimeout(5)
-            self._sock.sendall(line.encode())
-            self._sock.settimeout(0.05)
-            reply = self._reply(alive, time.monotonic() + limit)
-        except OSError:
-            self.close()
-            raise CraftError(f"The connection to {NAME} broke, so check the video before you try again") from None
-        except BaseException:
-            self.close()  # a late answer must not be taken for the next one
-            raise
-        self.used = time.monotonic()
-        if not reply.get("ok"):
-            raise Refused(str(reply.get("error") or "it said no"))
-        return reply.get("result")
-
+# ------------------------------------------------------------------ the app
 
 class Group(NamedTuple):
     """What one spoken request did to FilmCraft's undo list."""
@@ -631,22 +591,15 @@ class Group(NamedTuple):
     steps: int
 
 
-class FilmCraft(Craft):
+class FilmCraft(Launched):
     EXE, NAME, TESTED = EXE, NAME, TESTED
-    LABEL = "filmcraft-control-v1"  # for the shared checks only: 0.21 has no handshake to put it in
+    SIGN_IN = "each"
+    LABEL = "photocraft-control-v1"  # not used by 0.21; FilmCraft's main branch really shares PhotoCraft's
     THING, INVITE = "a project", "Let Wingsuit edit videos in FilmCraft?"
-    TERMS = ("This starts FilmCraft with a private connection for Wingsuit. No setting is changed, and it ends when you close FilmCraft.\n\n"
-             "A FilmCraft window that you open yourself can't be controlled, so choose this again next time.")
     TOOL, OURS, REVIEWED, LOOK_AFTER = TOOL, OURS, REVIEWED, LOOK_AFTER
-
-    _door: Door | None = None
-    _shown: Door | None = None  # the door whose window we have seen, so it is past opening
-    _seen: Path | None = None  # where the program is, learned from its window
 
     def __init__(self) -> None:
         super().__init__()
-        if not hasattr(self, "tell"):
-            self.tell: Callable[[bool, str], None] = lambda ok, said: None  # news from a finished export
         self._done: list[Group] = []
         self._undone: list[Group] = []
         self._fresh = True
@@ -671,87 +624,14 @@ class FilmCraft(Craft):
 
     @classmethod
     def where(cls) -> tuple[Path, int]:
-        pid = window_pid(EXE)
-        path = Path(control.path_of(pid) or "") if pid else Path()
-        if path.name.lower() == f"{EXE}.exe":
-            FilmCraft._seen = path
-        if pid and cls._door and pid == cls._door.pid:
-            FilmCraft._shown = cls._door
-        here = path.parent / "data"
-        return here if (path.parent / "portable.txt").exists() else Path(os.environ.get("APPDATA", "")) / NAME, pid
-
-    @classmethod
-    def program(cls) -> Path | None:
-        for root in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
-            try:
-                with winreg.OpenKey(root, rf"Software\{NAME}") as k:
-                    path = Path(winreg.QueryValueEx(k, "InstallDir")[0]) / f"{EXE}.exe"
-                if path.exists():
-                    return path
-            except OSError:
-                pass
-        return cls._seen if cls._seen and cls._seen.exists() else None
+        """A portable FilmCraft keeps its settings in "data", not in "FilmCraftData"."""
+        settings, pid = super().where()
+        here = settings.with_name("data")
+        return here if settings.name == f"{NAME}Data" else settings, pid
 
     @classmethod
     def installed(cls) -> bool:
-        return cls.program() is not None
-
-    @classmethod
-    def present(cls) -> bool:
-        return bool(cls.where()[1]) or cls.installed()
-
-    @classmethod
-    def _opening(cls) -> bool:
-        """Started a moment ago, so a little patience is right."""
-        return bool(cls._door and time.monotonic() - cls._door.started < STARTING)
-
-    @classmethod
-    def _unseen(cls) -> bool:
-        """It is opening and has no window yet. One that had a window was closed."""
-        return not cls.where()[1] and cls._opening() and cls._shown is not cls._door
-
-    @classmethod
-    def ready(cls) -> bool:
-        pid = cls.where()[1]
-        return bool(pid and cls._door and cls._door.pid == pid)
-
-    @classmethod
-    def connected(cls) -> bool:
-        return cls.ready() or cls._unseen()
-
-    @classmethod
-    def shut_out(cls) -> str:
-        if not super().shut_out():
-            return ""
-        return f"Not connected to {NAME}. Don't edit by clicking or keys. Tell the user: {cls._closed_door()}"
-
-    @staticmethod
-    def _closed_door() -> str:
-        return f"I can't edit in this {NAME} window. Save and close it, then right-click the flyer and choose Connect {NAME}"
-
-    @classmethod
-    def connect(cls, on: bool) -> str:
-        """Start FilmCraft with a port and a token of our own. It can't be asked in later."""
-        pid = cls.where()[1]
-        if not on:
-            FilmCraft._door = None
-            return f"{NAME} is disconnected"
-        if pid:
-            raise CraftError(f"Close {NAME} first, then choose this again")
-        program = cls.program()
-        if not program:
-            raise CraftError(f"{NAME} isn't installed yet")
-        token = secrets.token_hex(32)
-        with socket.socket() as s:
-            s.bind(("127.0.0.1", 0))
-            port = s.getsockname()[1]
-        try:  # the token goes by environment, because any program can read a command line
-            new = subprocess.Popen([str(program), "--control", str(port)], cwd=str(program.parent), close_fds=True,
-                                   env={**os.environ, "FILMCRAFT_CONTROL_TOKEN": token})
-        except OSError as e:
-            raise CraftError(f"I couldn't start {NAME}: {e.strerror or e}") from None
-        FilmCraft._door = Door(new.pid, port, token, time.monotonic())
-        return f"Opening {NAME}. Open a project in it and talk"
+        return bool(cls.program())  # a portable copy counts too
 
     @classmethod
     def plainly(cls, error: str) -> str:
@@ -766,44 +646,20 @@ class FilmCraft(Craft):
             return f"That track is locked in {NAME}. Unlock it first"
         return super().plainly(error)
 
-    def _channel(self) -> Channel:
-        while True:
-            pid, door = self.where()[1], self._door
-            if pid and not (door and door.pid == pid):
-                raise CraftError(self._closed_door())
-            if not pid and not self._unseen():
-                raise CraftError(f"Right-click the flyer and choose Connect {NAME}. That opens it" if self.installed() else f"{NAME} isn't installed")
-            if self._link and (self._link.stale or door.pid != self._pid):
-                self._link.close()
-                self._link = None
-            if self._link:
-                return self._link
-            try:
-                link = Line(door.port, door.token, self.LABEL)
-            except CraftError as e:
-                if not self._opening():
-                    raise CraftError(f"I can't reach {NAME}: {e}") from None
-                self._breathe()
-                continue
-            if door.pid != self._pid:
-                self._known = {}
-                self.on_open()
-            self._link, self._pid = link, door.pid
-            return link
-
     def _breathe(self) -> None:
         self.alive()
         time.sleep(0.1)
 
     def _call(self, method: str, params: dict | None = None):
+        end = time.monotonic() + STARTING
         while True:
             try:
                 return super()._call(method, params)
             except Refused as e:
                 if "still starting" not in str(e):  # it did nothing yet, so asking again is safe
                     raise
-                if not self._opening():
-                    raise CraftError(f"{NAME} is still starting. Try again in a moment") from None
+            if time.monotonic() > end:
+                raise CraftError(f"{NAME} is still starting. Try again in a moment")
             self._breathe()
 
     def on_open(self) -> None:
@@ -1240,7 +1096,7 @@ class FilmCraft(Craft):
         row = next((r for r in self._jobs() if r["id"] == job), None)
         if row and row.get("finished") and (error := (row.get("result") or {}).get("error")):
             raise CraftError(f"The export failed: {str(error)[:200]}")
-        threading.Thread(target=self._watch, args=(job, self._door), daemon=True).start()
+        threading.Thread(target=self._watch, args=(job,), daemon=True).start()
         return f"exporting {path.name} {spot}. It isn't done yet, ask how the export is going", {"job": job, "file": path.name}
 
     def _free(self, where: Path, stem: str) -> Path:
@@ -1263,11 +1119,14 @@ class FilmCraft(Craft):
             return False, f"the export of {name} was stopped" if error == "cancelled" else f"The export of {name} failed: {str(error)[:200]}"
         return True, f"{name} is ready" + (f", {spot}" if spot else "")
 
-    def _watch(self, job: int, door: Door) -> None:
+    def _watch(self, job: int) -> None:
         """Tells the user when an export is over. Has a connection of its own, so it is in nobody's way."""
-        line, name = None, self._exports[job][0].name
+        line, name, pid = None, self._exports[job][0].name, self._pid
         try:
-            line = Line(door.port, door.token, self.LABEL)
+            found = self.link(*self.where())
+            if not found:
+                raise CraftError("gone")
+            line = Channel(found[0], found[1], self.LABEL, found[2])
             while True:
                 row = next((r for r in line.call("engine.execute", {"command": "jobs.list", "params": {}}) or [] if r.get("id") == job), None)
                 if not row or row.get("finished"):
@@ -1276,8 +1135,8 @@ class FilmCraft(Craft):
             if row and (row.get("result") or {}).get("error") != "cancelled" and job in self._exports:
                 self.tell(*self._news(row))
         except CraftError:
-            if self._door is door:
-                self.tell(False, f"{NAME} closed before {name} was finished")
+            gone = self.where()[1] != pid
+            self.tell(False, f"{NAME} closed before {name} was finished" if gone else f"I lost sight of the export of {name}, so check it in {NAME}")
         finally:
             if line:
                 line.close()

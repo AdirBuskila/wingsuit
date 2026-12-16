@@ -35,7 +35,7 @@ class FakeFilmCraft:
         (folder / "project").mkdir()
         self.open, self.playhead, self.playing, self.selection = True, 0, False, []
         self.ran, self.jobs, self.exports, self.lines = [], [], [], []
-        self.starting, self.refuse, self.next = 0, set(), 100
+        self.starting, self.refuse, self.next, self.gone = 0, set(), 100, False
         self.undo, self.redo, self.s = [], [], {"v": [self.track(1, "V1")], "a": [self.track(2, "A1")], "in": None, "out": None}
         for name, start, n in (("beach.mp4", 0, 250), ("boat.mp4", 250, 250), ("sunset.mp4", 500, 500)):
             link = self.new()
@@ -48,6 +48,7 @@ class FakeFilmCraft:
                 outer.serve(self.rfile, self.wfile)
         self.server = socketserver.ThreadingTCPServer(("127.0.0.1", 0), Handler)
         self.server.daemon_threads = True
+        self.server.handle_error = lambda *a: None  # a client that hangs up in the middle is part of the tests
         self.port = self.server.server_address[1]
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
@@ -69,6 +70,8 @@ class FakeFilmCraft:
 
     def serve(self, r, w):
         for line in r:
+            if self.gone:
+                return
             m = json.loads(line)
             self.lines.append(m)
             if m.get("token") != TOKEN:
@@ -333,11 +336,11 @@ class FakeFilmCraft:
 @pytest.fixture
 def app(tmp_path, monkeypatch):
     fake = FakeFilmCraft(tmp_path)
-    fake.pid, fake.folder = 42, tmp_path
-    monkeypatch.setattr(filmcraft, "window_pid", lambda exe: fake.pid)
+    fake.pid, fake.folder, fake.token, fake.listens = 42, tmp_path, TOKEN, True
     monkeypatch.setattr(filmcraft, "folder", lambda name: tmp_path / name)
-    monkeypatch.setattr(FilmCraft, "_door", filmcraft.Door(42, fake.port, TOKEN, time.monotonic()))
-    monkeypatch.setattr(FilmCraft, "program", classmethod(lambda cls: Path("C:/FilmCraft/filmcraft.exe")))
+    monkeypatch.setattr(FilmCraft, "where", classmethod(lambda cls: (tmp_path, fake.pid)))
+    monkeypatch.setattr(FilmCraft, "link", classmethod(lambda cls, where, pid: (fake.port, fake.token, cls.SIGN_IN) if fake.listens else None))
+    monkeypatch.setattr(FilmCraft, "program", classmethod(lambda cls: "C:/FilmCraft/filmcraft.exe"))
     (tmp_path / "desktop").mkdir()
     yield fake
     fake.server.shutdown()
@@ -826,11 +829,12 @@ def test_what_the_user_hears_when_it_cannot_work(app, hands, monkeypatch):
     assert "Open a project" in say(hands, "split here").error
     app.open, app.s["v"][0]["items"], app.s["a"][0]["items"] = True, [], []
     assert "nothing on the timeline" in say(hands, "split here").error
-    app.pid = 43  # a window the user opened, which has no channel
+    app.listens = False  # a window the user opened, which has no channel
+    hands.crafts["filmcraft"]._link.close()
     assert "Connect FilmCraft" in say(hands, "split here").error and not FilmCraft.ready()
     app.pid = 0
-    assert "Connect FilmCraft" in say(hands, "split here").error
-    monkeypatch.setattr(FilmCraft, "program", classmethod(lambda cls: None))
+    assert "Open a project in FilmCraft" in say(hands, "split here").error
+    monkeypatch.setattr(FilmCraft, "program", classmethod(lambda cls: ""))
     assert "isn't installed" in say(hands, "split here").error
 
 
@@ -846,37 +850,28 @@ def test_taking_over_stops_the_wait(app, hands):
         say(hands, "play")
 
 
+def test_closing_filmcraft_during_an_export_is_told(app, hands):
+    say(hands, "export it")
+    app.pid, app.gone = 0, True
+    for _ in range(60):
+        if hands.news:
+            break
+        time.sleep(0.05)
+    assert hands.news == [(False, "FilmCraft closed before holiday.mp4 was finished")]
+
+
 # --------------------------------------------------------------- connecting
 
-def test_connecting_starts_filmcraft_with_a_private_token(app, monkeypatch):
-    started = []
-
-    class Popen:
-        pid = 77
-
-        def __init__(self, args, **kw):
-            started.append((args, kw))
-    monkeypatch.setattr(filmcraft.subprocess, "Popen", Popen)
-    with pytest.raises(CraftError, match="Close FilmCraft"):
-        app.pid = 43
-        FilmCraft.connect(True)
-    app.pid = 0
-    assert "FilmCraft" in FilmCraft.connect(True)
-    args, kw = started[0]
-    token = kw["env"]["FILMCRAFT_CONTROL_TOKEN"]
-    assert args[1] == "--control" and 1024 < int(args[2]) < 65536 and len(token) == 64 and token not in " ".join(args)
-    app.pid = 77
-    assert FilmCraft.ready() and FilmCraft.connected()
-    FilmCraft.connect(False)
-    assert not FilmCraft.connected()
-
-
-def test_the_menu_says_what_connecting_really_does():
-    assert "connectAgents" not in FilmCraft.TERMS and "start" in FilmCraft.TERMS
+def test_a_portable_copy_keeps_its_settings_in_data(tmp_path, monkeypatch):
+    from wingsuit.crafts import launched
+    monkeypatch.setattr(launched.Craft, "where", classmethod(lambda cls: (tmp_path / "FilmCraftData", 5)))
+    assert FilmCraft.where() == (tmp_path / "data", 5)
+    monkeypatch.setattr(launched.Craft, "where", classmethod(lambda cls: (tmp_path / "Filmcraft", 5)))
+    assert FilmCraft.where() == (tmp_path / "Filmcraft", 5)
 
 
 def test_a_wrong_token_is_a_plain_error(app, hands, monkeypatch):
-    monkeypatch.setattr(FilmCraft, "_door", filmcraft.Door(42, app.port, "00" * 32, 0))
+    app.token = "00" * 32
     res = say(hands, "play")
     assert not res.ok and app.ran == [] and not app.playing
 

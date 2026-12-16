@@ -46,11 +46,13 @@ CHECKS = [
     (("write", {"at": "L1", "rows": [["x"], ["a"], ["b"], ["a"], ["a"]]}), "filled"),
     (("data.removeDuplicates", {"range": "L1:L5", "columns": ["L"], "header": True}), "deleted 2 duplicate rows, 2 left", "L1:L5", [["x"], ["a"], ["b"], [None], [None]]),
     (("data.removeDuplicates", {"range": "L1:L3", "columns": ["L"], "header": True}), "found no duplicate rows"),
-    (("home.conditionalFormat", {"range": "C2:C5", "rule": {"type": "cellIs", "operator": "greater", "value": 200, "preset": "lightRedFill"}}), "conditional format"),
-    (("home.conditionalFormat", {"range": "C2:C5", "rule": {"type": "duplicate", "preset": "yellowFill"}}), "conditional format"),
-    (("home.conditionalFormat", {"range": "C2:C5", "rule": {"type": "top10", "rank": 1, "preset": "greenFill"}}), "conditional format"),
-    (("home.conditionalFormat", {"range": "C2:C5", "rule": {"type": "colorScale"}}), "conditional format"),
-    (("home.conditionalFormat", {"range": "C2:C5", "rule": {"type": "dataBar"}}), "conditional format"),
+    (("home.conditionalFormat", {"range": "C2:C5", "rule": {"type": "cellIs", "operator": "greater", "value": 200, "preset": "lightRedFill"}}), "added the color rule"),
+    (("home.conditionalFormat", {"range": "C2:C5", "rule": {"type": "duplicate", "preset": "yellowFill"}}), "added the color rule"),
+    (("home.conditionalFormat", {"range": "A2:E5", "rule": {"type": "cellIs", "operator": "greater", "value": 200}}), "!whole rows"),
+    (("home.conditionalFormat", {"range": "A2:E5", "rule": {"type": "expression", "formula": "=$C2>200", "preset": "greenFill"}}), "added the color rule"),
+    (("home.conditionalFormat", {"range": "C2:C5", "rule": {"type": "top10", "rank": 1, "preset": "greenFill"}}), "added the color rule"),
+    (("home.conditionalFormat", {"range": "C2:C5", "rule": {"type": "colorScale"}}), "added the color rule"),
+    (("home.conditionalFormat", {"range": "C2:C5", "rule": {"type": "dataBar"}}), "added the color rule"),
     ("make the header italic and make it red", "italic"), ("undo all of that", "took"), (("home.deleteSheet", {"sheet": "Budget"}), "deleted"),
 ]
 

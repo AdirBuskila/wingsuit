@@ -474,7 +474,7 @@ export {format: csv|xlsx|pdf, name?, place?: desktop|downloads|pictures|document
 Give place only when the user named one, replace only if the user asked to overwrite.
 
 GridCraft's: home.insertRows, .deleteRows, .hideRows, .unhideRows {rows: "3:5"}; home.insertColumns, .deleteColumns, .hideColumns, .unhideColumns {cols: "B:C"}: new ones come before. \
-home.columnWidth {cols, chars}, home.autofitColumnWidth {cols}. home.borders {range, preset: all|outside|bottom|none}. home.conditionalFormat {range, rule: {type: cellIs, operator: greater|less|equal|between, value, value2?, preset: lightRedFill|yellowFill|greenFill|redText} or {type: duplicate|top10|aboveAverage|blanks, preset} or {type: colorScale|dataBar}}, home.clearRules {range}. \
+home.columnWidth {cols, chars}, home.autofitColumnWidth {cols}. home.borders {range, preset: all|outside|bottom|none}. home.conditionalFormat {range, rule: {type: cellIs, operator: greater|less|equal|between, value, value2?, preset: lightRedFill|yellowFill|greenFill|redText} or {type: duplicate|top10|aboveAverage|blanks, preset} or {type: colorScale|dataBar}}; to mark whole rows use {type: expression, formula: "=$E2>500", preset} on all their cells, as cellIs judges every cell by itself. home.clearRules {range}. \
 edit.fillSeries {range, type: linear|date, step}. edit.clearFormats {range}. home.insertSheet {name}, sheet.rename {sheet?, name}, sheet.next, sheet.previous {}. \
 view.freezeTopRow, .freezeFirstColumn, .unfreezePanes {}, view.freezePanes {cell}. chart.set {title, type, legend, xTitle, yTitle}, chart.delete {}. table.totalRow {on}. edit.redo {}. \
 home.deleteSheet {sheet} and data.removeDuplicates {range, columns, header} ask the user first. find gives exact parameters for a word, such as "border".
@@ -809,6 +809,15 @@ class GridCraft(Launched):
         after = None
         if self._fresh or not self._request or self._request[0] != doc:
             self._request, self._fresh = (doc, before, before), False
+        rule = params.get("rule") if command == "home.conditionalFormat" else None
+        if isinstance(rule, dict) and rule.get("type") == "cellIs":
+            try:
+                _, left, _, right = _corners(str(params.get("range") or "A1"))
+            except (ValueError, TypeError, AttributeError, CraftError):
+                left = right = 0
+            if right > left and not isinstance(rule.get("value"), str):
+                raise CraftError(f"cellIs judges every cell by itself, and text counts as more than any number, so this marks wrong cells. For whole rows use "
+                                 f'{{"type": "expression", "formula": "=${_letters(right)}2>500", "preset": ...}} with the right column and first row, for one column give only its range')
         try:
             if command in OURS:
                 said, out = getattr(self, f"_{command}")(params)
@@ -1331,6 +1340,7 @@ def _done(command: str, params: dict) -> str:
         "home.insertSheet": f"added the sheet {params['name']}" if params.get("name") else "added a sheet",
         "sheet.rename": f"renamed the sheet to {params.get('name')}", 
         "view.freezeTopRow": "froze the top row", "view.freezeFirstColumn": "froze the first column", "view.unfreezePanes": "unfroze it",
-        "data.removeDuplicates": "deleted the duplicate rows", "edit.redo": "redone", "chart.set": "changed the chart", "chart.delete": "deleted the chart",
+        "data.removeDuplicates": "deleted the duplicate rows", "edit.redo": "redone", "home.conditionalFormat": f"added the color rule to {params.get('range') or 'the selection'}",
+        "home.clearRules": "removed the color rules", "chart.set": "changed the chart", "chart.delete": "deleted the chart",
     }
     return (words.get(command) or re.sub(r"(?<=[a-z])(?=[A-Z])", " ", command.split(".", 1)[-1]).lower()).strip()

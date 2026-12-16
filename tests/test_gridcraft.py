@@ -663,3 +663,14 @@ def test_duplicates_are_counted_before_it_says_so(app, hands, monkeypatch, answe
     monkeypatch.setattr(GridCraft, "_history", lambda self: list(app.undo_steps))
     hands.says = True
     assert do(hands, "data.removeDuplicates", range="A1:D5", columns=["A"]).done == [said]
+
+
+def test_a_rule_for_single_cells_is_not_put_on_whole_rows(app, hands, monkeypatch):
+    sent = []
+    monkeypatch.setattr(GridCraft, "_pass_on", lambda self, command, params: sent.append(params["range"]) or app.undo_steps.append("Rule"))
+    monkeypatch.setattr(GridCraft, "_history", lambda self: list(app.undo_steps))
+    over = {"type": "cellIs", "operator": "greater", "value": 500}
+    assert "expression" in do(hands, "home.conditionalFormat", range="A2:E5", rule=over).error and not sent
+    assert do(hands, "home.conditionalFormat", range="E2:E5", rule=over).ok
+    assert do(hands, "home.conditionalFormat", range="A2:E5", rule={"type": "expression", "formula": "=$E2>500"}).ok
+    assert sent == ["E2:E5", "A2:E5"]

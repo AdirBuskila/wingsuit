@@ -120,6 +120,22 @@ If every part is an instant command, so is yours, with no AI. Otherwise it goes 
 
 Good to know: PhotoCraft's background removal works well on objects with a clear outline, and poorly on fur, hair and portraits. Very large photos can be too much for its heavier filters.
 
+### PDFs, videos and spreadsheets too
+
+Three more apps from the same suite work with Wingsuit:
+
+| App | Tested with | Say, with no AI | Or ask Claude |
+| --- | --- | --- | --- |
+| [PdfCraft](https://github.com/storytold/pdfcraft/releases/tag/v0.23.2) | 0.23.2 | "Go to page 3" · "rotate pages 1 to 2 right" · "remove pages two and four" · "extract page 1 to my desktop" · "make it smaller" · "export it to Word" | "Highlight the total, stamp it as a draft, and tell me what this document says." |
+| [FilmCraft](https://github.com/storytold/filmcraft/releases/tag/v0.21.1) | 0.21.1 | "Split here" · "remove from 5 to 8 seconds" · "make it twice as fast" · "mute this clip" · "add a title that says Summer in Rome" · "make the video square" · "export it as Holiday Cut" | "Cut this down to the first six seconds and put a title on it that says Slow Mornings." |
+| [GridCraft](https://github.com/storytold/gridcraft/releases/tag/v0.20.0) | 0.20.0 | "Put C2 times D2 in F2" · "what's the average of column D" · "sort by price" · "show only rows where price is above 200" · "make a pie chart of price by item" · "export as PDF" | "Add a column with the revenue of every row, highlight the rows above 500, and tell me which item earned the most." |
+
+**Set one up:** install it, right-click the flyer, choose **Connect** with the app's name and say yes. Then say **"open PdfCraft"**, "open FilmCraft" or "open GridCraft", and open your file there. Always open them through Wingsuit: these versions only let in the program that started them, so a window you opened yourself has to be closed first. While the app is open, programs running under your Windows account could control it too. The same menu disconnects it.
+
+**What happens to your files:** edits to the content of a PDF go into a new file beside the original. Exports are new files too. Replacing a file, deleting a whole sheet and removing duplicate rows ask first. Wingsuit never signs a PDF or fills in signature and password fields, and it refuses Python in spreadsheet cells.
+
+These three are new and were tested on small files made for the purpose. In FilmCraft, frame rates of 25 and 29.97 were checked, but not drop-frame timecode, locked tracks or missing footage.
+
 ## Notes in Obsidian
 
 Say what you want written, and a finished note opens in [Obsidian](https://obsidian.md): tables, flowcharts, charts, formulas, callouts and canvases.

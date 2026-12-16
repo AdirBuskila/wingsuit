@@ -8,8 +8,8 @@
 <a href="#install">Install</a> · <a href="#your-first-five-minutes">First five minutes</a> · <a href="#what-you-can-say">What you can say</a> · <a href="#the-brakes">The brakes</a> · <a href="#how-it-gets-this-fast">How it works</a> · <a href="#questions">Questions</a> · <a href="#limits">Limits</a>
 </p>
 
-<p align="center"><img src="assets/voice-notepad.gif" width="820" alt="Notepad opens while the sentence is still being spoken, then a short poem about tennis is typed into it"></p>
-<p align="center"><b>"Open Notepad and write a short poem about tennis."</b><br><sub>A real voice at real speed. Notepad was open more than two seconds before the sentence was finished.</sub></p>
+<p align="center"><img src="assets/voice-notepad.gif" width="820" alt="Notepad opens while the sentence is still being spoken, then a short poem is typed into it"></p>
+<p align="center"><b>"Open Notepad and write a short poem about tennis."</b><br><sub>A real voice at real speed. Notepad was open more than two seconds before the sentence was finished.<br>It heard "tenants", so the poem is about tenants. It mishears a word now and then.</sub></p>
 
 Hold **right Ctrl**, say what you want, let go. Wingsuit opens apps, clicks, types, edits photos, cuts video, works in spreadsheets and writes your notes. It's free and open source, the simple commands run entirely on your PC, and anything risky waits for your yes.
 
@@ -24,7 +24,7 @@ Recorded by Adir, who built it, with a real microphone. The gaps between command
 </tr>
 <tr>
 <td align="center"><img src="assets/voice-gridcraft.gif" width="400" alt="A table is filtered, gets a revenue column and then a pie chart"><br><b>"Add a column with the revenue of every row, and tell me which item earned the most."</b><br><sub>Spreadsheets, in GridCraft. Claude answered in three seconds: the desk, at 1,800.</sub></td>
-<td align="center"><img src="assets/voice-pdfcraft.gif" width="400" alt="A PDF jumps to page three, asks before deleting page four, then gets a DRAFT watermark"><br><b>"Remove page four."<br>"Highlight the total and stamp it as draft."</b><br><sub>PDFs, in PdfCraft. It asks before it deletes, and the marked-up copy is a new file.</sub></td>
+<td align="center"><img src="assets/voice-pdfcraft.gif" width="400" alt="A PDF jumps to page three, then Wingsuit asks before it deletes page four"><br><b>"Go to page three."<br>"Remove page four."</b><br><sub>PDFs, in PdfCraft. It asks before it deletes. No AI model in the cloud.</sub></td>
 </tr>
 <tr>
 <td align="center"><img src="assets/voice-flowchart.gif" width="400" alt="A flowchart of making coffee appears in an Obsidian note"><br><b>"Add a flowchart about how to make coffee."</b><br><sub>Notes, in Obsidian. Two seconds, with Claude.</sub></td>
@@ -33,7 +33,7 @@ Recorded by Adir, who built it, with a real microphone. The gaps between command
 </table>
 
 <p align="center"><a href="https://github.com/AdirBuskila/wingsuit/releases/latest"><b>Watch the videos with sound</b></a></p>
-<p align="center"><sub>The clips show the flyer's earlier look. In the photo, video, spreadsheet and PDF clips it's hidden behind the app, a bug these recordings helped find. It now stays on top.</sub></p>
+<p align="center"><sub>The spreadsheet clip is from an earlier session, where a bug hid the flyer behind the app. It now stays on top.</sub></p>
 
 ## It plays, too
 
@@ -71,7 +71,7 @@ In live mode, where you don't hold a key, add about half a second: it has to be 
 
 About 90 ms of each is a deliberate wait, so your last word isn't clipped. These are single runs: `bench/live.py` gets you your own.
 
-And from the recordings at the top of this page, counted from the moment Wingsuit had the words, which takes about 0.1 seconds more:
+And from the first recording session with a real microphone, counted from the moment Wingsuit had the words, which takes about 0.1 seconds more:
 
 | In | You say | Done in |
 |---|---|---|
@@ -282,6 +282,10 @@ This is a very new project, so here's what to expect:
 - It can't control windows running as administrator. Windows forbids it.
 - Obsidian notes were tested with version 1.15.1. Names are easy to mishear, so check a task after you add it. Graphs of functions need the Desmos plugins, and 3D models can't be embedded.
 - Some apps and games don't describe their buttons, so those need Claude and a screenshot.
+
+## Make it better
+
+Wingsuit is open source, and ideas are as welcome as code. If you think it should do something differently, say so or build it.
 
 Found something broken? [Open an issue](https://github.com/AdirBuskila/wingsuit/issues) with the sentence you said and what happened. The best first contribution is a new instant command: they're all in [`reflex.py`](wingsuit/reflex.py), and each one needs a line in [`test_logic.py`](tests/test_logic.py).
 

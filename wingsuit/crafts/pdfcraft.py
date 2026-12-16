@@ -221,6 +221,20 @@ class PDFCraft(Launched):
     THING, INVITE = "a PDF", "Let Wingsuit work on PDFs in PdfCraft?"
     TOOL, OURS, ASKS, LOOK_AFTER = TOOL, OURS, ASKS, LOOK_AFTER
 
+    @classmethod
+    def arrange(cls, commands: list[dict]) -> list[dict]:
+        """Steps of an edit that came as commands of their own, such as highlight, go into one edit."""
+        out: list[dict] = []
+        for c in commands:
+            name, params = (c.get("command"), c.get("params") or {}) if isinstance(c, dict) else (None, None)
+            if name in EDITS and name not in cls.OURS and name not in cls.ASKS and isinstance(params, dict):
+                if not (out and out[-1].get("gathered")):
+                    out.append({"command": "edit", "params": {"steps": []}, "gathered": True})
+                out[-1]["params"]["steps"].append({**params, "do": name})
+            else:
+                out.append(c)
+        return out
+
     def __init__(self) -> None:
         super().__init__()
         self._told = ""  # text for Claude, handed over once by describe()

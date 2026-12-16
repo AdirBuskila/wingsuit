@@ -688,3 +688,12 @@ def test_a_picture_asks_the_window_to_draw(app, hands, monkeypatch):
     monkeypatch.setattr(pdfcraft.control, "windows", lambda: [{"exe": "pdfcraft", "hwnd": 7}, {"exe": "chrome", "hwnd": 8}])
     monkeypatch.setattr(pdfcraft.ctypes.windll.user32, "RedrawWindow", lambda hwnd, *a: asked.append(hwnd.value))
     assert hands.crafts["pdfcraft"].preview() and set(asked) == {7}
+
+
+def test_a_highlight_sent_as_its_own_command_becomes_an_edit():
+    """Seen with the real Claude: it sent highlight and watermark bare, was refused, and gave up."""
+    got = PDFCraft.arrange([{"command": "page", "params": {"to": 2}}, {"command": "highlight", "params": {"find": "total"}},
+                            {"command": "watermark", "params": {"text": "DRAFT"}}, {"command": "delete", "params": {"pages": [4]}}])
+    assert [c["command"] for c in got] == ["page", "edit", "delete"]
+    assert got[1]["params"] == {"steps": [{"find": "total", "do": "highlight"}, {"text": "DRAFT", "do": "watermark"}]}
+    assert all(PDFCraft.judge(c["command"], c["params"])[0] != "block" for c in got)

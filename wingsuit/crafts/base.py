@@ -71,6 +71,11 @@ class Craft:
         """Put right what Claude often gets slightly wrong."""
         return params
 
+    @classmethod
+    def arrange(cls, commands: list[dict]) -> list[dict]:
+        """Claude's commands in the shape the app expects, before any of them is judged."""
+        return commands
+
     def describe(self) -> str:
         """What is open, in a few lines, for Claude."""
         raise NotImplementedError

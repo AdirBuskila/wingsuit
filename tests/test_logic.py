@@ -268,11 +268,11 @@ def test_without_a_vault_nothing_changes(monkeypatch):
 
 @pytest.mark.parametrize("heard, app", [
     ("Open grid crash.", "gridcraft"), ("Open Greed Grand", "gridcraft"), ("Open Greed Craft.", "gridcraft"),
-    ("open cloud code", "claude"), ("open film crash", "filmcraft"), ("open P.D.F. crafts", "pdfcraft")])
+    ("open cloud code", "claude"), ("open film crash", "filmcraft"), ("Open Photograph.", "photocraft"), ("open film grafts", "filmcraft"), ("open P.D.F. crafts", "pdfcraft")])
 def test_app_names_as_they_were_really_heard(heard, app):
     class Apps:
         def find(self, name):
-            return (name, "x") if name in ("gridcraft", "claude", "filmcraft", "pdfcraft") else None
+            return (name, "x") if name in ("gridcraft", "claude", "filmcraft", "pdfcraft", "photocraft") else None
     assert reflex.parse(heard, Apps()).steps == [{"do": "open", "app": app}]
 
 

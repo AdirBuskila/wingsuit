@@ -104,8 +104,8 @@ def number(s: str) -> int | None:
 _SOUNDS_LIKE = {"newt": "mute", "mut": "mute", "newta": "new tab", "newtown": "new tab", "undue": "undo", "undue that": "undo that"}
 # App names it doesn't know, tried only when nothing is installed under the name as it was heard.
 _NAMES = [(re.compile(a), b) for a, b in (
-    (r"^(?:greed|grid|great) ?(?:crafts?|crash|crush|graft|grand)$", "gridcraft"), (r"^photo ?(?:crafts|crash|graft)$", "photocraft"),
-    (r"^(?:film|phil+m?) ?(?:crafts?|crash|graft)$", "filmcraft"), (r"^p\.? ?d\.? ?f\.? ?(?:crafts?|crash|graft)$", "pdfcraft"),
+    (r"^(?:greed|grid|great) ?(?:crafts?|crash|crush|graft|grand)$", "gridcraft"), (r"^photo ?(?:crafts|crash|grafts?|graphs?)$", "photocraft"),
+    (r"^(?:film|phil+m?) ?(?:crafts?|crash|grafts?)$", "filmcraft"), (r"^p\.? ?d\.? ?f\.? ?(?:crafts?|crash|graft)$", "pdfcraft"),
     (r"^(?:cloud|clod|claud)(?: code)?$", "claude"))]
 _HARMLESS = ("new tab", "maximize", "minimize", "scroll down", "scroll up", "volume up", "volume down")
 

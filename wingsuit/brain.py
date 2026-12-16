@@ -404,7 +404,7 @@ class Brain:
                 return str(e), False, True
         if not commands:
             return out[0], False, False
-        steps = [{"do": "craft", "app": exe, "command": c.get("command"), "params": c.get("params") or {}} for c in commands]
+        steps = [{"do": "craft", "app": exe, "command": c.get("command"), "params": c.get("params") or {}} for c in app.arrange(commands)]
         res = await asyncio.to_thread(self.hands.run, steps, self._snap)
         judge_it = res.ok and any(s["command"] in app.LOOK_AFTER for s in steps)
         if res.ok and args.get("finish") is True and not find and not judge_it:

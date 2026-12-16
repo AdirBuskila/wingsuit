@@ -36,8 +36,11 @@ class Refused(CraftError):
 
 
 class Channel:
-    def __init__(self, port: int, token: str, label: str) -> None:
-        self._token, self._label = token.strip().lower().encode(), label
+    """how: "challenge" proves we know the token without sending it. Older releases want the token
+    itself, once ("token") or with every line ("each"); then the caller has checked who is listening."""
+
+    def __init__(self, port: int, token: str, label: str, how: str = "challenge") -> None:
+        self._token, self._label, self._how = token.strip().lower().encode(), label, how
         self._n, self._buffer, self.used = 0, b"", time.monotonic()
         try:
             self._sock = socket.create_connection(("127.0.0.1", port), 2)
@@ -54,6 +57,11 @@ class Channel:
         return hmac.new(self._token, f"{self._label} {who}\n{ours}\n{theirs}".encode(), hashlib.sha256).hexdigest()
 
     def _sign_in(self) -> None:
+        if self._how == "each":
+            return
+        if self._how == "token":
+            self.call("auth", {"token": self._token.decode()}, limit=5)
+            return
         ours = secrets.token_hex(32)
         hello = self.call("auth.challenge", {"clientNonce": ours}, limit=5)
         theirs = str(hello.get("serverNonce", "")) if isinstance(hello, dict) else ""
@@ -65,7 +73,10 @@ class Channel:
              limit: float = REPLY_SECONDS) -> Any:
         """One request and its answer. `alive` may raise to stop waiting. Nothing is ever sent twice."""
         self._n += 1
-        line = json.dumps({"id": self._n, "method": method, "params": params or {}}) + "\n"
+        ask = {"id": self._n, "method": method, "params": params or {}}
+        if self._how == "each":
+            ask["token"] = self._token.decode()
+        line = json.dumps(ask) + "\n"
         try:
             self._sock.settimeout(5)
             self._sock.sendall(line.encode())

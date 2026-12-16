@@ -245,7 +245,9 @@ class FakeGridCraft:
             self.put(f"{_letters(left)}{t + p['header']}", rows)
         elif c == "data.filterBy":
             self.filter = self.filter or self.selection
-            t, _, b, _ = _corners(self.filter)
+            t, left, b, right = _corners(self.filter)
+            if not left <= _index(p["column"]) <= right:
+                raise ValueError("invalid parameters for `data.filterBy`: column outside the filter range")
             how = p["custom"]
             col = _index(p["column"])
 
@@ -254,6 +256,8 @@ class FakeGridCraft:
             keep = [i for i in range(t + 1, b + 1) if fits(self.value(i, col))]
             self.hidden = set(range(t + 1, b + 1)) - set(keep)
             return {"hiddenRows": len(self.hidden)}
+        elif c == "data.filter":  # a switch
+            self.filter, self.hidden = None if self.filter else self.selection, set()
         elif c == "data.clearFilter":
             self.hidden = set()
         elif c == "insert.chart":
@@ -498,6 +502,18 @@ def test_filters_say_how_many_rows_are_left(app, hands):
     say(hands, "show all rows")
     res = say(hands, "show only rows where city is Paris")
     assert not res.ok and "No row" in res.error and not app.hidden
+
+
+def test_a_filter_reaches_columns_and_rows_added_later(app, hands):
+    say(hands, "show only rows where price is above 200")
+    say(hands, "show all rows")
+    do(hands, "add_column", name="Double", formula="=[Price]*2")
+    steps = len(app.undo_steps)
+    assert "No row" in do(hands, "filter", column="Double", op=">", value=9999).error and len(app.undo_steps) == steps
+    assert "showing 1 of 4 rows" in do(hands, "filter", column="Double", op=">", value=1000).done[0] and app.filter == "A1:E5"
+    app.hidden = set()
+    app.put("A6", [["Sofa", "Haifa", 2000, 1, 4000]])
+    assert "showing 2 of 5 rows" in do(hands, "filter", column="Double", op=">", value=1000).done[0]
 
 
 def test_deleting_a_column_that_formulas_need_is_reported(app, hands):

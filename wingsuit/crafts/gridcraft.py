@@ -53,7 +53,7 @@ ERRORS = {"#REF!": "it points to a cell that no longer exists", "#DIV/0!": "it d
           "#N/A": "it can't find the value it looks for", "#NUM!": "the number is impossible",
           "#SPILL!": "the cells it wants to fill aren't empty"}
 
-READ_CELLS = 100_000  # read here on the PC to find the table
+READ_CELLS = 30_000  # read here on the PC to find the table
 SHOW_CELLS, SHOW_ROWS, SHOW_COLS, SHOW_TEXT = 400, 60, 30, 40  # the most that one read sends to Claude
 SAMPLE = 3  # rows Claude sees without asking
 MAX_ROW, MAX_COL = 1_048_576, 16_384
@@ -1119,16 +1119,23 @@ class GridCraft(Launched):
             raise CraftError("needs op and value, or values")
         else:
             rule, said = {"custom": {"op": op, "value": value}}, f"{'' if op == '=' else op + ' '}{value}"
-        if not sheet.get("autofilter"):
+        before, now, renewed = self._history(), sheet.get("autofilter"), ""
+        if now:
+            top, left, bottom, right = _corners(now)
+            if top != block.head or not left <= col <= right or bottom < block.last:  # it is from before these rows or columns
+                self._engine("selection.set", {"range": block.all()})
+                self._engine("data.filter")
+                now, renewed = None, ". The filter that was there is gone"
+        if not now:
             self._engine("selection.set", {"range": block.all(), "active": f"{_letters(col)}{block.head}"})
         self._engine("data.filterBy", {"column": _letters(col), **rule})
         # Filled cells that still show. The column itself may have empty ones.
         left = max(self._work_out(f"=SUBTOTAL(103,{block.cells(c)})") for c in {col, *range(block.left, min(block.right, block.left + 7) + 1)})
         name = block.names.get(col) or f"column {_letters(col)}"
         if not left:
-            self._engine("edit.undo")
+            self._engine("edit.undo", {"steps": _steps(before, self._history()) or 1})
             raise CraftError(f"No row has {name} {said}, so I left the rows as they were")
-        return f"showing {_plain(left)} of {block.last - block.first + 1} rows, where {name} is {said}", None
+        return f"showing {_plain(left)} of {block.last - block.first + 1} rows, where {name} is {said}{renewed}", None
 
     def _format(self, params):
         area = self._area(params.get("where"))

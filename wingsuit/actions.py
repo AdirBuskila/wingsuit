@@ -455,16 +455,16 @@ class Hands:
         if not hit:
             raise StepError(f'no app called "{name}" in the Start menu')
         self.show(f"Open {hit[0].title()}", None)
-        before = control.foreground()
+        before, old = control.foreground(), {w["hwnd"] for w in control.windows()}
         self.apps.launch(hit[1])
-        came = False
-        for seconds in (1.5, 1.5, 3.0):  # Windows sometimes leaves a new window behind the others
-            if came := control.wait_new_foreground(before, seconds, self.abort):
+        came, end = False, time.monotonic() + 6
+        while not came and time.monotonic() < end:
+            if came := control.wait_new_foreground(before, 0.3, self.abort):
                 break
             self._alive()
-            w = control.find_window(name, 88)
-            if came := bool(w and control.focus(w["hwnd"])):
-                break
+            w = control.find_window(name, 88)  # Windows sometimes leaves a new window behind the others
+            if w and (w["hwnd"] not in old or time.monotonic() > end - 3):
+                came = control.focus(w["hwnd"])
         self._alive()
         self._refresh()
         if not came:
@@ -538,11 +538,19 @@ class Hands:
         params = {k: int(v) if k in ("layer", "above") and str(v).isdigit() else v for k, v in params.items()}
         self._gate(step, None)
         self._alive()
+        self._show_photos()
         self.show("Exporting" if command == "export" else photocraft.label(command), self._over_picture())
         said, out = self.photo.run(command, params)
         if answer := photocraft.brief(out):
             res.output += f"{command}: {answer}\n"
         return said
+
+    @staticmethod
+    def _show_photos() -> None:
+        """Photo edits work from anywhere, but the user wants to see them happen."""
+        if control.exe_of(control.foreground()) != photocraft.EXE:
+            if w := next((w for w in control.windows() if w["exe"] == photocraft.EXE), None):
+                control.focus(w["hwnd"])
 
     @staticmethod
     def _over_picture() -> tuple[int, int] | None:

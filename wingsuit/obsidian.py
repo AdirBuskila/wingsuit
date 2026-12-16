@@ -150,8 +150,9 @@ return JSON.stringify(s)"""
 _SEARCH_FOR = """const p=app.internalPlugins.getEnabledPluginById('global-search');
 if(!p)throw new Error('search is turned off');setTimeout(()=>p.openGlobalSearch(data),0);return '1'"""
 
+# Obsidian shows the source of a line that has the cursor, so the cursor goes below what was added.
 _BOTTOM = """const e=app.workspace.activeEditor?.editor;if(e){const p={line:e.lastLine(),ch:0};
-e.scrollIntoView({from:p,to:p},true)}return '1'"""
+if(!e.getLine(p.line))e.setCursor(p);e.scrollIntoView({from:p,to:p},true)}return '1'"""
 
 
 # ------------------------------------------------------------------ notes

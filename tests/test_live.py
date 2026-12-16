@@ -232,9 +232,24 @@ def test_a_new_window_left_behind_the_others_is_brought_forward(monkeypatch):
     open_now, focused = [], []
     c = actions.control
     monkeypatch.setattr(c, "foreground", lambda: 1)
+    monkeypatch.setattr(c, "windows", lambda: list(open_now))
     monkeypatch.setattr(c, "wait_new_foreground", lambda *a: False)
     monkeypatch.setattr(c, "find_window", lambda *a: open_now[0] if open_now else None)
     monkeypatch.setattr(c, "focus", lambda hwnd: focused.append(hwnd) or True)
     apps = NS(find=lambda n: ("notepad", "id"), launch=lambda i: open_now.append({"hwnd": 9, "title": "Untitled - Notepad"}))
     h = actions.Hands(apps, NS(snapshot=lambda *a: Snapshot()), lambda w: True, lambda *a: None)
     assert h.run([{"do": "open", "app": "notepad"}], Snapshot()).done == ["opened notepad"] and focused == [9]
+
+
+def test_a_photo_edit_brings_the_photo_app_to_the_front(monkeypatch):
+    from wingsuit import actions
+    focused, front = [], ["obsidian"]
+    c = actions.control
+    monkeypatch.setattr(c, "foreground", lambda: 1)
+    monkeypatch.setattr(c, "exe_of", lambda h: front[0])
+    monkeypatch.setattr(c, "windows", lambda: [{"hwnd": 1, "exe": "obsidian"}, {"hwnd": 5, "exe": actions.photocraft.EXE}])
+    monkeypatch.setattr(c, "focus", focused.append)
+    actions.Hands._show_photos()
+    front[0] = actions.photocraft.EXE
+    actions.Hands._show_photos()  # already in front, left alone
+    assert focused == [5]

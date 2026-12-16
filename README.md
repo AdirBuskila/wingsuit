@@ -49,6 +49,8 @@ About 90 ms of each is a deliberate wait, so your last word isn't clipped. These
 
 **None of those commands touch the internet or an AI model.** "Volume up" shouldn't need a round trip to a data center, so here it doesn't take one.
 
+**It starts before you finish.** Say "open Notepad and write a short poem about flying", and Notepad opens while you're still talking. Only harmless first parts start early: opening or switching to an app, opening a well-known site, and the volume. In a test of 30 spoken sentences with nothing really opened, 28 started early, half of them a second or more sooner. It never started the wrong thing in 42 sentences, including ones built to trick it (`bench/early.py`). Set `"early": false` in `config.json` to turn it off.
+
 ## Install
 
 Windows 10 or 11, with Python 3.12 or 3.13 or [uv](https://docs.astral.sh/uv/). No administrator rights.

@@ -136,6 +136,7 @@ class Ears:
             self._held = False
             audio, partial = self._audio(), self._partial
             self._reset([])
+            self._pre.clear()  # used, so it can't be heard again in the next sentence
         self._finish(audio, partial, t0, True)
 
     # ------------------------------------------------------------ internals
@@ -211,6 +212,8 @@ class Ears:
                 with self._lock:
                     audio, partial = self._audio(), self._partial
                     self._reset([])
+                while len(self._pre) > int(0.3 * RATE / BLOCK):  # leave only the quiet, not the end of the last word
+                    self._pre.popleft()
                 self._finish(audio, partial, time.perf_counter(), False)
 
     def _partials(self) -> None:

@@ -150,3 +150,25 @@ def test_saying_open_starts_it_our_way(film, monkeypatch):
     apps = type("Apps", (), {"find": lambda self, n: None})()
     got = Hands(apps, eyes, lambda w: True, lambda *a: None).run([{"do": "open", "app": "filmy"}], Snapshot())
     assert got.done == ["opened Filmy"] and len(film.started) == 1
+
+
+def test_news_waits_for_the_running_request():
+    from wingsuit.core import Pilot
+    heard, p = [], Pilot.__new__(Pilot)
+    p.busy, p.ui, p.speak = threading.Event(), lambda *a: heard.append(a), lambda said: heard.append(said)
+    p.busy.set()
+    p._news(True, "The video is ready")
+    news = next(t for t in threading.enumerate() if t.name == "news")
+    news.join(0.4)
+    assert heard == []
+    p.busy.clear()
+    news.join(2)
+    assert heard == [("done", "The video is ready", 6), "The video is ready"]
+
+
+def test_every_app_can_bring_news(monkeypatch, tmp_path):
+    from wingsuit import core
+    monkeypatch.setattr(core, "ROOT", tmp_path)
+    monkeypatch.setattr(reflex, "notes", reflex.notes)  # a Pilot replaces it for the whole program
+    p = core.Pilot(dict(core.DEFAULTS), lambda *a: None, lambda s: None, lambda: None)
+    assert all(app.tell == p._news for app in p.hands.crafts.values())

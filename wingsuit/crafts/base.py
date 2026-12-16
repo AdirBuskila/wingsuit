@@ -37,6 +37,7 @@ class Craft:
 
     def __init__(self) -> None:
         self.alive: Callable[[], None] = lambda: None  # raises when the user takes over
+        self.tell: Callable[[bool, str], None] = lambda ok, said: None  # news after the request, such as a finished export; any thread
         self.shot: Path | None = None  # the last screenshot Wingsuit took
         self.shot_of = ""  # what it shows
         self._link: Channel | None = None

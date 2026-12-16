@@ -64,7 +64,7 @@ ERRORS = {"#REF!": "it points to a cell that no longer exists", "#DIV/0!": "it d
           "#N/A": "it can't find the value it looks for", "#NUM!": "the number is impossible",
           "#SPILL!": "the cells it wants to fill aren't empty"}
 
-READ_CELLS = 200_000  # read here on the PC to find the table
+READ_CELLS = 100_000  # read here on the PC to find the table
 SHOW_CELLS, SHOW_ROWS, SHOW_COLS, SHOW_TEXT = 400, 60, 30, 40  # the most that one read sends to Claude
 SAMPLE = 3  # rows Claude sees without asking
 MAX_ROW, MAX_COL = 1_048_576, 16_384
@@ -155,6 +155,11 @@ def _column(said: str) -> str | None:
     return None
 
 
+def _named(said: str) -> str:
+    """A column as it was said. "Tea" may be a name in the header, so only the sheet can tell."""
+    return said.upper() if re.fullmatch(r"[A-Za-z]", said) else said
+
+
 _TO = r" ?(?:to|through|thru|till|until|:|-) ?"
 
 
@@ -192,7 +197,7 @@ def _where(said: str) -> str | None:
         a, b = _column(m[1]), _column(m[2])
         return f"columns {a}:{b}" if a and b else None
     if m := re.fullmatch(rf"(?:the )?column ({_NAME})", s) or re.fullmatch(rf"the ({_NAME}) column", s):
-        return f"column {_column(m[1]) or m[1]}"
+        return f"column {_named(m[1])}"
     return _range(s)
 
 
@@ -374,7 +379,7 @@ def _single(t: str) -> list[dict] | None:
     if m := full(rf"sort(?: (?:it|this|the table|the sheet|the data|everything))?(?: by| on)? (?:the )?(.+?)(?:,? (?:in )?(?:({_DOWN})|({_UP}))(?: order)?)?"):
         c = m[1].removeprefix("column ").removesuffix(" column")
         if re.fullmatch(_NAME, c) and not re.search(r"\b(?:and|then|by|it|this)\b", c) and (" by " in f" {low} " or "column" in m[1]):
-            return _step("sort", column=_column(c) or c, descending=bool(m[2]))
+            return _step("sort", column=_named(c), descending=bool(m[2]))
         return None
     if full(r"(?:clear|remove|turn off|delete)(?: the| all)?(?: the)? filters?|show (?:me )?all(?: of)?(?: the)? rows(?: again)?|stop filtering"):
         return _step("filter", clear=True)
@@ -384,7 +389,7 @@ def _single(t: str) -> list[dict] | None:
                 n = _num(g[2])
                 if _VERBS.search(g[2]) or re.search(r" (?:or|and) ", g[2]) or op in (">", "<", ">=", "<=") and n is None:
                     return None
-                return _step("filter", column=_column(g[1]) or g[1], op=op, value=g[2] if n is None else n)
+                return _step("filter", column=_named(g[1]), op=op, value=g[2] if n is None else n)
         return None
 
     # The sheet as a whole.
@@ -402,7 +407,7 @@ def _single(t: str) -> list[dict] | None:
                  rf"| (?:of|showing) (?:the )?({_NAME}?) (?:by|per|for each|against) (?:the )?({_NAME}))?"):
         if m[2] and re.search(r"\b(?:and|top|only)\b", f"{m[2]} {m[3]}"):
             return None
-        more = {"values": [_column(m[2]) or m[2]], "labels": _column(m[3]) or m[3]} if m[2] else {}
+        more = {"values": [_named(m[2])], "labels": _named(m[3])} if m[2] else {}
         return _step("chart", type=m[1] or "column", **more)
     if m := re.fullmatch(r"(?:add|insert|create|make)(?: me)? (?:a |another )?(?:new )?(?:sheet|tab)(?: (?:called|named) (.+))?|new sheet", t, re.I):
         return _step("home.insertSheet", **({"name": m[1]} if m[1] else {}))
@@ -874,13 +879,14 @@ class GridCraft(Craft):
             return block.all(totals=True)
         if said := _range(s):
             return said
-        m = re.fullmatch(r"(?i)(?:the )?column ([A-Z]{1,3})", plain)
+        m = re.fullmatch(r"(?i)(?:the )?column ([a-z -]+)", plain)
         try:
             _, col = self._find(s)
         except CraftError:
-            if not m or not _index(m[1]):
+            letters = m and (_column(m[1]) or re.fullmatch(r"[A-Za-z]{1,3}", m[1]) and m[1])
+            if not letters or not _index(letters):
                 raise
-            col = _index(m[1])  # an empty column has a letter too
+            col = _index(letters)  # an empty column has a letter too
         return f"{_letters(col)}:{_letters(col)}"
 
     def _rows_of(self, where: object) -> tuple[str, str]:
@@ -937,6 +943,7 @@ class GridCraft(Craft):
             return self._undo_all(doc)
         before = self._history()
         broken = self._broken() if command in MAY_BREAK else set()
+        after = None
         if self._fresh or not self._request or self._request[0] != doc:
             self._request, self._fresh = (doc, before, before), False
         try:
@@ -955,6 +962,8 @@ class GridCraft(Craft):
                 self._request = None
             finally:
                 self.alive = alive
+        if command in ("sheet.next", "sheet.previous"):
+            said = f"on the sheet {self._info()[1]['name']}"  # at the end it stays where it is
         if after == before and len(after) < KEEPS and command not in STILL:
             return "that changed nothing, it was already so", out
         if command in MAY_BREAK and (new := self._broken() - broken):
@@ -1068,6 +1077,7 @@ class GridCraft(Craft):
 
     def _set(self, params):
         value = params.get("value", params.get("formula"))
+        _no_code(value)
         if value is None or isinstance(value, (dict, list)):
             raise CraftError("needs a value. Use clear to empty a cell")
         cell = str(params.get("cell") or self._info()[0]["activeCell"])
@@ -1090,6 +1100,9 @@ class GridCraft(Craft):
             raise CraftError("every row needs the same number of cells, and 5000 cells at most")
         if any(isinstance(v, (dict, list)) for r in rows for v in r):
             raise CraftError("cells hold text, numbers, true, false or null")
+        for row in rows:
+            for v in row:
+                _no_code(v)
         start = self._area(params.get("at") or self._info()[0]["activeCell"])
         if "!" in start:
             self._show(start)
@@ -1139,6 +1152,7 @@ class GridCraft(Craft):
         name, formula = str(params.get("name") or "").strip(), str(params.get("formula") or "").strip()
         if not name or not formula.startswith("="):
             raise CraftError('needs name, and formula such as "=[Price]*1.17"')
+        _no_code(formula)
         code = NUMBERS.get(str(params.get("number")), params.get("number"))
         blocks = self._blocks()
         used = re.findall(r"\[([^\[\]]+?)(:all)?\]", formula)
@@ -1245,7 +1259,8 @@ class GridCraft(Craft):
         if not sheet.get("autofilter"):
             self._engine("selection.set", {"range": block.all(), "active": f"{_letters(col)}{block.head}"})
         self._engine("data.filterBy", {"column": _letters(col), **rule})
-        left = self._work_out(f"=SUBTOTAL(103,{block.cells(col)})")
+        # Filled cells that still show. The column itself may have empty ones.
+        left = max(self._work_out(f"=SUBTOTAL(103,{block.cells(c)})") for c in {col, *range(block.left, min(block.right, block.left + 7) + 1)})
         name = block.names.get(col) or f"column {_letters(col)}"
         if not left:
             self._engine("edit.undo")
@@ -1391,6 +1406,11 @@ class GridCraft(Craft):
         return f"exported {target.name} {'next to the original' if beside else f'to your {place or 'desktop'}'}{only}", {"file": target.name}
 
 
+def _no_code(value: object) -> None:
+    if isinstance(value, str) and re.match(r"(?is)\s*[=+@-].*\bPY\s*\(", value):
+        raise CraftError("I don't put Python in cells")
+
+
 def _steps(before: list[str], after: list[str]) -> int:
     """How many steps came on top. 0 when that can't be told, because old ones dropped off."""
     return len(after) - len(before) if len(after) < KEEPS and after[:len(before)] == before else 0
@@ -1434,7 +1454,7 @@ def _done(command: str, params: dict) -> str:
         "home.deleteRows": f"deleted row {at}", "home.deleteColumns": f"deleted column {at}", "home.hideRows": f"hid row {at}",
         "home.hideColumns": f"hid column {at}", "home.autofitColumnWidth": "fitted the columns", "home.deleteSheet": "deleted the sheet",
         "home.insertSheet": f"added the sheet {params['name']}" if params.get("name") else "added a sheet",
-        "sheet.rename": f"renamed the sheet to {params.get('name')}", "sheet.next": "on the next sheet", "sheet.previous": "on the previous sheet",
+        "sheet.rename": f"renamed the sheet to {params.get('name')}", 
         "view.freezeTopRow": "froze the top row", "view.freezeFirstColumn": "froze the first column", "view.unfreezePanes": "unfroze it",
         "data.removeDuplicates": "deleted the duplicate rows", "edit.redo": "redone", "chart.set": "changed the chart", "chart.delete": "deleted the chart",
     }

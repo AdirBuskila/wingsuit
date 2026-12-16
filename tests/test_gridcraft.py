@@ -1,5 +1,6 @@
 """GridCraft by command, against a small fake of it on a local port. No real window, sheet or registry."""
 import base64
+import contextlib
 import json
 import os
 import re
@@ -208,6 +209,9 @@ class FakeGridCraft:
     def change(self, c, p):
         if c in ("edit.goTo", "selection.set"):
             self.selection = (p.get("reference") or p.get("range")).rpartition("!")[2]
+        elif c == "sheet.next":  # stays on the last one
+            order = list(self.sheets)
+            self.active = order[min(order.index(self.active) + 1, len(order) - 1)]
         elif c == "sheet.activate":
             self.active = p["sheet"]
         elif c == "cell.set":
@@ -247,7 +251,10 @@ class FakeGridCraft:
             t, _, b, _ = _corners(self.filter)
             how = p["custom"]
             col = _index(p["column"])
-            keep = [i for i in range(t + 1, b + 1) if (self.value(i, col) > how["value"] if how["op"] == ">" else str(self.value(i, col)) == str(how["value"]))]
+
+            def fits(v):
+                return v > how["value"] if how["op"] == ">" else (str(v) == str(how["value"])) == (how["op"] == "=")
+            keep = [i for i in range(t + 1, b + 1) if fits(self.value(i, col))]
             self.hidden = set(range(t + 1, b + 1)) - set(keep)
             return {"hiddenRows": len(self.hidden)}
         elif c == "data.clearFilter":
@@ -362,7 +369,7 @@ def test_what_takes_more_thought_is_left_alone(said):
     ("sort it by date, newest first", "sort", {"column": "date", "descending": True}),
     ("insert two rows below row 5", "home.insertRows", {"rows": "6:6", "count": 2}),
     ("delete rows 3 to 5", "home.deleteRows", {"rows": "3:5"}),
-    ("show column dee as shekels", "format", {"where": "column D", "number": "shekels"})])
+    ("show column dee as shekels", "format", {"where": "column dee", "number": "shekels"})])
 def test_sentences_without_ai(said, command, params):
     assert [(s["command"], s["params"]) for s in gridcraft.parse(said)] == [(command, params)]
 
@@ -382,6 +389,13 @@ def test_only_reviewed_commands_run(app, hands):
     with pytest.raises(CraftError):
         hands.crafts["gridcraft"].run("file.close", {})
     assert not do(hands, "home.deleteSheet", sheet="Budget").ok and hands.asked == ["Delete the sheet “Budget”"] and app.ran == []
+
+
+def test_no_python_gets_into_a_cell(app, hands):
+    assert "Python" in do(hands, "set", cell="F2", value='=PY("import os",0)').error
+    assert "Python" in do(hands, "write", at="F2", rows=[[1, "=1+_xlws.py ( 1 )"]]).error
+    assert "Python" in do(hands, "add_column", name="X", formula="=PY([Price])").error and app.ran == []
+    assert do(hands, "set", cell="F2", value="Copy (2)").ok
 
 
 def test_text_in_cells_reaches_claude_as_data(app, hands, monkeypatch):
@@ -477,9 +491,20 @@ def test_sorting_keeps_rows_together_and_the_total_in_place(app, hands):
     assert "The columns are Item, City, Price, Units" in say(hands, "sort by weight").error
 
 
+def test_a_column_named_like_a_letter(app, hands):
+    """"Column tea" is the one called Tea when there is one, and T otherwise."""
+    app.put("E1", [["Tea"], [4], [3], [2], [1]])
+    assert say(hands, "sort by tea").ok and app.grid("E2:E5") == [[1], [2], [3], [4]]
+    assert say(hands, "go to column see").done == ["went to C:C"] and say(hands, "go to column jay").done == ["went to J:J"]
+    assert "no column" in say(hands, "go to column discount").error
+
+
 def test_filters_say_how_many_rows_are_left(app, hands):
     assert "showing 2 of 4 rows" in say(hands, "show only rows where price is above 200").done[0]
     assert say(hands, "show all rows").ok and not app.hidden
+    del app.cells[4, 2]  # the desk has no city, and still counts
+    assert "showing 3 of 4 rows" in do(hands, "filter", column="City", op="<>", value="Haifa").done[0]
+    say(hands, "show all rows")
     res = say(hands, "show only rows where city is Paris")
     assert not res.ok and "No row" in res.error and not app.hidden
 
@@ -514,6 +539,7 @@ def test_sheets_by_spoken_name(app, hands):
     app.sheets["Sheet2"] = {}
     assert say(hands, "go to sheet two").ok and app.active == "Sheet2"
     assert say(hands, "go to the budget sheet").ok and app.active == "Budget"
+    assert say(hands, "next sheet").done == ["on the sheet Sheet2"] and say(hands, "next sheet").done == ["on the sheet Sheet2"]
     assert "The sheets are Shop, Budget" in say(hands, "go to the holiday sheet").error
     hands.says = True
     assert do(hands, "home.deleteSheet", sheet="budget").ok and "Budget" not in app.sheets
@@ -605,6 +631,43 @@ def test_connecting_and_disconnecting(app):
     assert app.settings[gridcraft.TOKEN] == token  # open windows keep working
     GridCraft.connect(False)
     assert app.settings == {}
+
+
+def test_only_our_two_variables_are_written(monkeypatch):
+    """On a stand-in for the registry. The user's other variables live in the same key."""
+    key, told = {"Path": "theirs"}, []
+
+    class Registry:
+        HKEY_CURRENT_USER, KEY_SET_VALUE, REG_SZ = "HKCU", 2, 1
+
+        @staticmethod
+        def OpenKey(root, name, *how):
+            assert (root, name) == ("HKCU", "Environment")
+            return contextlib.nullcontext(key)
+
+        @staticmethod
+        def QueryValueEx(k, name):
+            if name not in k:
+                raise FileNotFoundError(name)
+            return k[name], 1
+
+        @staticmethod
+        def SetValueEx(k, name, zero, kind, value):
+            k[name] = value
+
+        @staticmethod
+        def DeleteValue(k, name):
+            if k.pop(name, None) is None:
+                raise FileNotFoundError(name)
+    monkeypatch.setattr(gridcraft, "winreg", Registry)
+    monkeypatch.setattr(gridcraft.os, "environ", {})
+    monkeypatch.setattr(gridcraft.ctypes.windll.user32, "SendMessageTimeoutW", lambda *a: told.append(a[1]))
+    both = {gridcraft.PORT: "0", gridcraft.TOKEN: TOKEN}
+    gridcraft._write_settings(both)
+    assert gridcraft._read_settings() == both == os.environ and key == {"Path": "theirs", **both}
+    gridcraft._write_settings(dict.fromkeys(both))
+    gridcraft._write_settings(dict.fromkeys(both))  # twice is fine
+    assert gridcraft._read_settings() == {} == os.environ and key == {"Path": "theirs"} and told == [0x1A] * 3
 
 
 def test_the_port_is_looked_up_by_process():

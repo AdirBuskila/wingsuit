@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from typing import Callable
 from urllib.parse import quote_plus, urlparse
 
-from . import capture, control, games, safety
+from . import capture, control, games, obsidian, safety
 from .crafts import photocraft
 from .crafts.channel import CraftError
 from .screen import Element, Eyes, Snapshot, window_rect
@@ -20,6 +20,7 @@ STEPS = ("click", "double_click", "right_click", "drag", "type", "key", "scroll"
          "sudoku", "snake")
 _BY_HAND = {"click", "double_click", "right_click", "drag", "type", "key", "repeat", "sudoku", "snake"}
 CRAFT = "craft"  # a command for a Craft app; Claude reaches it through its own tool, not through act
+NOTE = "note"  # a step for Obsidian; Claude reaches it through its own tool, not through act
 
 
 class Stopped(Exception):
@@ -54,6 +55,8 @@ class Hands:
         self.photo = photocraft.PhotoCraft()
         self.photo.alive = self._alive
         self.planned = False  # these steps are Claude's idea, not the user's own words
+        self.notes = obsidian.Notes()
+        self.notes.card = lambda title, text: self.card(title, text)
 
     def run(self, steps: list[dict], snap: Snapshot | None = None) -> Result:
         res = Result()
@@ -71,12 +74,12 @@ class Hands:
                         # Claude sometimes puts the name in a neighbouring field.
                         name = next((step[k] for k in ("title", "window", "name", "text", "search") if step.get(k)), "")
                         step = dict(step, app=str(name))
-                    if do not in STEPS and do != CRAFT:
+                    if do not in STEPS and do not in (CRAFT, NOTE):
                         raise StepError(f"unknown action {do!r}")
                     if self.planned and do in _BY_HAND and control.exe_of(control.foreground()) == photocraft.EXE:
                         raise StepError(f"{photocraft.NAME} is never clicked or typed into, only edited with the photo tool")
                     res.done.append(getattr(self, f"_do_{do}")(step, res))
-                except (StepError, ValueError, TypeError, control.InputBlocked, OSError, CraftError) as e:
+                except (StepError, ValueError, TypeError, control.InputBlocked, OSError, CraftError, obsidian.NoteError) as e:
                     res.ok, res.error = False, f"step {i + 1} ({step.get('do')}) failed: {e}"
                     break
         finally:
@@ -429,6 +432,14 @@ class Hands:
         title, text = str(step.get("title") or "").strip(), str(step.get("text") or "").strip()
         self.card(title, text)
         return "showed the card" if title or text else "closed the cards"
+
+    def _do_note(self, step, res) -> str:
+        self._gate(step, None)
+        done, out = self.notes.do(step, self._alive, lambda text: self.show(text, None))
+        res.output += out
+        if step.get("op") not in ("read", "task"):
+            self._refresh()  # Obsidian is in front now, and the next step is judged by what has the cursor
+        return f"{done}. {self.notes.said}" if self.notes.said else done
 
     def _do_open(self, step, res) -> str:
         name = str(step.get("app") or "").strip()

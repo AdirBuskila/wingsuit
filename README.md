@@ -105,6 +105,41 @@ Simple commands work right away, offline, with no account. For everything else, 
 
 Good to know: PhotoCraft's background removal works well on objects with a clear outline, and poorly on fur, hair and portraits. Very large photos can be too much for its heavier filters.
 
+## Notes in Obsidian
+
+Say what you want written, and a finished note opens in [Obsidian](https://obsidian.md): tables, flowcharts, charts, formulas, callouts and canvases.
+
+**Instant, with no AI call:**
+
+- "New note called shopping" · "Open the note budget" · "Open today's note"
+- "Search my vault for pizza"
+- "Add to this note: buy milk" · "Add a task to water the plants", which goes to today's daily note
+
+**With Claude:**
+
+- "Make a note with a flowchart of how photosynthesis works and the main equation."
+- "Make a note comparing these three laptops as a table," with the laptops on your screen.
+- "Add a flowchart of the login flow." · "Write the quadratic formula." · "Chart my last five run times."
+- "Make a canvas of ideas for a birthday party."
+
+"Note that the gate code changed" still puts a card on your screen instead.
+
+**Setup**
+
+1. Install Obsidian and open a vault once. Wingsuit finds it by itself.
+2. In Obsidian, turn on **Settings > General > Advanced > Command line interface**. On Windows this needs the 1.12.4 installer or newer. It also lets any program running under your Windows account control Obsidian.
+3. Restart Wingsuit.
+
+Without step 2, notes are still written and opened, but Wingsuit can't tell which note is open, can't rename, and draws only simple flowcharts.
+
+**How it stays safe**
+
+- Diagrams and formulas are checked by Obsidian's own engines before anything is written. If one can't be drawn, you get a list instead, and Wingsuit says so.
+- It adds and creates. Changing existing text or renaming a note waits for your yes, and it has no way to delete one.
+- With Obsidian in front, Claude gets the name of the open note and not the rest of the window. It reads a note only when your request needs it.
+
+New notes go in a `Wingsuit` folder. To change that, or to pick a vault, set `"notes_folder"` and `"vault"` in `%USERPROFILE%\.wingsuit\config.json`.
+
 ## The flyer
 
 The little flyer at the top of the screen is the whole interface. Its wings move with your voice, and it flies to whatever it's clicking, so you always see what's about to happen. Drag it wherever you like.
@@ -151,6 +186,7 @@ This is a very new project, so here's what to expect:
 - Claude can get things wrong. In testing it sometimes needed a second try on long requests with several steps.
 - The speech model is small and fast, and it sometimes mishears short words. Wingsuit fixes the common slips ("note pad", "flick seven").
 - It can't control windows running as administrator. Windows forbids it.
+- Obsidian notes were tested with version 1.15.1. Names are easy to mishear, so check a task after you add it. Graphs of functions need the Desmos plugins, and 3D models can't be embedded.
 - Some apps and games don't describe their buttons, so those need Claude and a screenshot.
 
 Found something broken? [Open an issue](https://github.com/AdirBuskila/wingsuit/issues) with the sentence you said and what happened. The best first contribution is a new instant command: they're all in [`reflex.py`](wingsuit/reflex.py), and each one needs a line in [`test_logic.py`](tests/test_logic.py).

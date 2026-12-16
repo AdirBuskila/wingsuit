@@ -12,7 +12,7 @@ from typing import Callable
 
 from rapidfuzz import fuzz
 
-from . import control, reflex
+from . import control, obsidian, reflex
 from .actions import Hands, Stopped
 from .brain import Brain
 from .crafts import photocraft
@@ -27,6 +27,8 @@ DEFAULTS = {
     "voice": "vits-piper-en_US-ljspeech-medium",
     "hands_free": False,
     "keep_log": True,
+    "vault": "",  # the Obsidian vault for notes, by name; empty for the one that is open
+    "notes_folder": "Wingsuit",  # where new notes go inside the vault
     "perch": None,  # where the flyer rests, as shares of the screen
 }
 CONFIRM_SECONDS = 30
@@ -64,6 +66,9 @@ class Pilot:
         self.eyes = Eyes()
         self.hands = Hands(self.apps, self.eyes, self._confirm, self._show)
         self.hands.card = lambda title, text: self.ui("card", text, 0, title)
+        self.hands.notes = obsidian.Notes(cfg.get("vault") or "", cfg.get("notes_folder", "Wingsuit") or "")
+        self.hands.notes.card = self.hands.card
+        reflex.notes = self.hands.notes
         self.live = False  # every sentence is for us, no key and no wake word
         self.on_live: Callable[[bool], None] = lambda on: None
         self.rule = ""  # what a finger snap does; forgotten when the app closes
@@ -292,7 +297,7 @@ class Pilot:
             if res.ok or not game or self.hands.typed:
                 self._log()
                 if res.ok:
-                    self.ui("done", _sentence(res.done[-1]), 4 if game else 1.3)
+                    self.ui("done", _sentence(res.done[-1]), 4 if game or len(res.done[-1]) > 60 else 1.3)
                     if game:
                         self.speak(res.done[-1])
                 else:
@@ -350,7 +355,7 @@ class Pilot:
 
 
 def _sentence(s: str) -> str:
-    return s[:1].upper() + s[1:]  # capitalize() would change file names
+    return s[:1].upper() + s[1:]  # capitalize() would change the names of files and notes
 
 
 def not_for_us(reply: str, live: bool) -> bool:

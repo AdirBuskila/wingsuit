@@ -14,7 +14,7 @@ import time
 from dataclasses import dataclass
 from typing import Any, Callable
 
-from . import capture
+from . import capture, obsidian
 from .actions import STEPS, Hands, Stopped
 from .crafts import photocraft
 from .crafts.channel import CraftError
@@ -140,6 +140,8 @@ TOOLS = [
 # The camera turns on without asking only when the user's own words point at it.
 _SHOWING = re.compile(r"\b(camera|webcam|(look|looking) at (this|me|what)|i'?m (holding|showing)|in my hands?|"
                       r"can you (read|see) this|read this|show(ing)? you|what('s| is) this|what am i)\b", re.I)
+# The user's own words that make a picture of Obsidian fine to send.
+_SEE = re.compile(r"\b(look|see|screen|screenshot|picture)\b", re.I)
 # Thinking first makes most requests slower for nothing, but a puzzle cannot be solved without it.
 _PUZZLE = re.compile(r"\b(solve|puzzles?|crossword|riddle|chess|work out|calculate)\b", re.I)
 _SUDOKU = re.compile(r"s[eou]d[aou]ku", re.I)  # solved by the app itself, so thinking would only cost time
@@ -189,6 +191,10 @@ class Brain:
         self.connected = threading.Event()  # cleared while start() is running
         self.connected.set()
         self._photo = False  # PhotoCraft has been open in this conversation, so its tool is there
+        self._tools = TOOLS
+        self._slips = 0  # notes that failed their check during this request
+        if obsidian.available() and (notes := getattr(hands, "notes", None)):
+            self._tools = TOOLS + [obsidian.tool(notes.plugins())]
         threading.Thread(target=self._run_loop, name="brain", daemon=True).start()
 
     def _run_loop(self) -> None:
@@ -228,7 +234,7 @@ class Brain:
     def _request(self, messages: list[dict], max_tokens: int) -> dict:
         think = self._think and max_tokens > 1
         return dict(model=self.model, max_tokens=max_tokens * 6 if think else max_tokens, system=SYSTEM,
-                    tools=TOOLS + [photocraft.TOOL] if self._photo else TOOLS,
+                    tools=self._tools + [photocraft.TOOL] if self._photo else self._tools,
                     messages=messages, cache_control={"type": "ephemeral"},
                     output_config={"effort": "medium" if think else self.effort},
                     **({"thinking": {"type": "disabled"}} if "haiku" in self.model and not think else {}))
@@ -302,7 +308,7 @@ class Brain:
     async def _ask(self, text: str, snap: Snapshot, live: bool) -> Reply:
         t0, reply = time.perf_counter(), Reply()
         ms = lambda: round((time.perf_counter() - t0) * 1000)
-        self._snap, self._notes, self._said = snap, [], text
+        self._snap, self._notes, self._said, self._slips = snap, [], text, 0
         said = f"User said{' (live mode)' if live else ''}: {text}"
         if self._context > self.RECYCLE_TOKENS:
             self._messages, self._results, self._context, self._photo = [], {}, 0, False
@@ -406,7 +412,11 @@ class Brain:
         """Returns (content for Claude, request finished, failed)."""
         if not isinstance(args, dict):
             return "The input must be an object.", False, True
+        if name == "note":
+            return await self._note(args, reply)
         if name == "look":
+            if self._snap and self._snap.exe == obsidian.EXE and args.get("source") != "camera" and not _SEE.search(self._said):
+                return "A picture would show the user's other notes. Use the note tool with op read.", False, True
             try:
                 return await self._look(args), False, False
             except OSError as e:
@@ -434,6 +444,22 @@ class Brain:
             if isinstance(picture, list):
                 return [{"type": "text", "text": text}, *picture], False, False
         return text, False, not res.ok
+
+    async def _note(self, args: dict, reply: Reply) -> tuple[Any, bool, bool]:
+        """The note tool. One failed check goes back to Claude; after that the app makes the best of it."""
+        step = {k: v for k, v in args.items() if k not in ("finish", "say", "do", "fallback")}
+        if step.get("op") in ("say", "daily", "search"):
+            return "Use one of the listed ops.", False, True
+        res = await asyncio.to_thread(self.hands.run, [{"do": "note", **step, "fallback": self._slips > 0}], self._snap)
+        if not res.ok:
+            self._slips += "nothing was written" in res.error
+            return "Problem: " + res.error, False, True
+        done = "; ".join(res.done)
+        extra = done.partition(". ")[2]  # such as a diagram that had to become a list
+        if args.get("finish") is True and step.get("op") != "read":
+            reply.text = " ".join(filter(None, [str(args.get("say") or "").strip(), extra]))
+            return "Finished.", True, False
+        return "\n".join(filter(None, ["Done: " + done, res.output])), False, False
 
     def _to_screen(self, step: dict) -> dict:
         s = dict(step)
@@ -468,6 +494,9 @@ class Brain:
 
 
 def _screen(snap: Snapshot) -> str:
+    if snap.exe == obsidian.EXE:  # its sidebar lists the user's other notes, so only the title goes out
+        return (f'<screen>\nFront window: "{snap.title}" ({snap.exe})\n'
+                "Its content is not shown. Use the note tool for anything in it.\n</screen>")
     return f"<screen>\n{snap.render()}\n</screen>"
 
 

@@ -7,6 +7,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from . import obsidian
 from .crafts import photocraft
 from .screen import Element, Snapshot
 
@@ -53,6 +54,8 @@ def check(step: dict, snap: Snapshot, target: Element | None) -> Verdict:
     if do == "craft":
         params = step.get("params")
         return Verdict(*photocraft.judge(str(step.get("command") or ""), params if isinstance(params, dict) else {}))
+    if do == "note":
+        return Verdict(*obsidian.judge(step))
     if exe in WALLETS and do in ("click", "double_click", "right_click", "drag", "type", "key"):
         return Verdict(BLOCK, _WALLET_MSG)
     if do == "right_click":

@@ -194,3 +194,56 @@ def test_the_app_says_ready_only_once_claude_is_connected(monkeypatch):
     time.sleep(0.1)
     app.App._load(me)
     assert [t.split(",")[0].split(".")[0] for t, _ in shown] == ["Almost ready", "Ready"] and shown[-1][1]
+
+
+@pytest.fixture
+def note_brain(monkeypatch):
+    from wingsuit import obsidian
+    monkeypatch.setattr(obsidian, "available", lambda: True)
+
+    def make(claude, *results):
+        hands = FakeHands(*results)
+        hands.notes = NS(plugins=lambda: {"desmos-three-d"})
+        b = Brain(hands, "claude-haiku-5-5", "low", client=claude)
+        b.eyes = NS(settled=lambda abort: SNAP)
+        return b
+    return make
+
+
+def test_a_note_needs_one_round_trip(note_brain):
+    b = note_brain(FakeClaude(msg(tool(1, name="note", op="create", title="T", text="x", finish=True, say="Here it is."))), Result(done=["made T"]))
+    assert b.ask("make a note", SNAP).text == "Here it is." and len(b.client.sent) == 1
+    assert b.hands.ran == [[{"do": "note", "op": "create", "title": "T", "text": "x", "fallback": False}]]
+    assert "desmos-graph-3d" in b._tools[-1]["description"]
+
+
+def test_a_refused_note_gets_one_more_try_and_then_the_fallback(note_brain):
+    call = lambda i: msg(tool(i, name="note", op="create", title="T", text="x", finish=True, say="Done."))
+    b = note_brain(FakeClaude(call(1), call(2)), Result(ok=False, error="step 1 (note) failed: nothing was written. mermaid: bad"),
+                   Result(done=["made T. I wrote the diagram as a list."]))
+    assert b.ask("make a note", SNAP).text == "Done. I wrote the diagram as a list."
+    assert [r[0]["fallback"] for r in b.hands.ran] == [False, True]
+    assert "mermaid: bad" in str(b.client.sent[1][-1])
+
+
+def test_obsidians_window_is_not_sent(note_brain):
+    secret = Snapshot(1, "Budget - vault - Obsidian", "obsidian", [Element(0, "item", "Salary letter", (0, 0, 10, 10))])
+    b = note_brain(FakeClaude(msg(tool(1, name="look", source="window")), msg(text("ok"))))
+    b.ask("fix the typos", secret)
+    assert "Salary" not in str(b.client.sent) and "Budget - vault" in str(b.client.sent[0]) and "op read" in str(b.client.sent[1][-1])
+
+
+def test_without_a_vault_there_is_no_note_tool(monkeypatch):
+    from wingsuit import obsidian
+    monkeypatch.setattr(obsidian, "available", lambda: False)
+    assert [t["name"] for t in brain(FakeClaude())._tools] == ["act", "look"]
+
+
+def test_notes_and_photos_work_side_by_side(note_brain, monkeypatch):
+    from wingsuit.crafts import photocraft
+    b = note_brain(FakeClaude(msg(tool(1, name="note", op="create", title="T", text="x", finish=True, say="Done."))), Result(done=["made T"]))
+    monkeypatch.setattr(photocraft, "ready", lambda: True)
+    b.hands.photo = NS(describe=lambda: "cat.png, 800 x 600")
+    assert b.ask("make a note about this picture", SNAP).text == "Done."
+    assert [t["name"] for t in b._request([], 10)["tools"]] == ["act", "look", "note", "photo"]
+    assert "cat.png" in str(b.client.sent[0]) and len(b._tools) == 3  # the list itself never grows

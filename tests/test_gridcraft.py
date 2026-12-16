@@ -1,10 +1,7 @@
 """GridCraft by command, against a small fake of it on a local port. No real window, sheet or registry."""
 import base64
-import contextlib
 import json
-import os
 import re
-import socket
 import socketserver
 import threading
 
@@ -17,7 +14,7 @@ from wingsuit.crafts.channel import CraftError
 from wingsuit.crafts.gridcraft import GridCraft, _cell, _corners, _index, _letters, _num
 from wingsuit.screen import Snapshot
 
-TOKEN = "Ab" * 32
+TOKEN = "ab" * 32
 SHEET = Snapshot(title="shop.xlsx", exe="gridcraft")
 SHOP = [["Item", "City", "Price", "Units"], ["Lamp", "Haifa", 100, 3], ["Chair", "Tel Aviv", 250, 1],
         ["Desk", "Haifa", 900, 2], ["Rug", "Eilat", 40, 10]]
@@ -182,7 +179,7 @@ class FakeGridCraft:
             t, left, b, right = self.used(s)
             return f"{_letters(left)}{t}:{_letters(right)}{b}" if s else None
         return {"title": "shop.xlsx", "path": self.path, "activeSheet": list(self.sheets).index(self.active), "selection": self.selection,
-                "activeCell": self.selection.split(":")[0],
+                "activeCell": re.sub(r"^([A-Z]+):.*[A-Z]$", r"\g<1>1", self.selection).split(":")[0],
                 "sheets": [{"name": n, "visibility": "Visible", "usedRange": used(s), "tables": self.tables if n == self.active else [],
                             "charts": self.charts if n == self.active else [], "autofilter": self.filter} for n, s in self.sheets.items()]}
 
@@ -289,17 +286,11 @@ def app(tmp_path, monkeypatch):
     (tmp_path / "mine").mkdir()
     (tmp_path / "desktop").mkdir()
     fake = FakeGridCraft(tmp_path)
-    fake.folder, fake.pid, fake.listens = tmp_path, 42, True
-    fake.settings = {gridcraft.PORT: "0", gridcraft.TOKEN: TOKEN}
-
-    def write(new):
-        fake.settings = {k: v for k, v in {**fake.settings, **new}.items() if v is not None}
+    fake.folder, fake.pid, fake.listens, fake.token = tmp_path, 42, True, TOKEN
     monkeypatch.setattr(GridCraft, "where", classmethod(lambda cls: (tmp_path, fake.pid)))
+    monkeypatch.setattr(GridCraft, "link", classmethod(lambda cls, where, pid: (fake.port, fake.token, cls.SIGN_IN) if fake.listens else None))
     monkeypatch.setattr(GridCraft, "installed", classmethod(lambda cls: True))
     monkeypatch.setattr(gridcraft, "folder", lambda name: tmp_path / name)
-    monkeypatch.setattr(gridcraft, "_port_of", lambda pid: fake.port if fake.listens else 0)
-    monkeypatch.setattr(gridcraft, "_read_settings", lambda: dict(fake.settings))
-    monkeypatch.setattr(gridcraft, "_write_settings", write)
     yield fake
     fake.server.shutdown()
     fake.server.server_close()
@@ -608,76 +599,16 @@ def test_what_the_user_hears_when_it_cannot_work(app, hands):
     assert "Open a spreadsheet" in say(hands, "fill down").error
     app.docs, app.listens = True, False
     hands.crafts["gridcraft"]._link.close()
-    assert "Close it and open it again" in say(hands, "fill down").error and not GridCraft.ready()
-    app.settings = {}
-    assert "Connect GridCraft" in say(hands, "fill down").error
+    assert "Connect GridCraft" in say(hands, "fill down").error and not GridCraft.ready()
+    GridCraft._save(on=True)
+    assert "say “open GridCraft”" in say(hands, "fill down").error
     app.pid = 0
     assert "Open a spreadsheet" in say(hands, "fill down").error
 
 
-def test_an_old_window_with_another_token(app, hands):
-    app.settings[gridcraft.TOKEN] = "cd" * 32
-    assert "doesn't accept Wingsuit" in say(hands, "fill down").error and app.hung_up == 1 and app.said == ["auth"]
-
-
-# ----------------------------------------------------------------- connecting
-
-def test_connecting_and_disconnecting(app):
-    app.settings = {}
-    assert not GridCraft.connected() and "open it again" in GridCraft.connect(True)
-    assert GridCraft.connected() and app.settings[gridcraft.PORT] == "0" and len(app.settings[gridcraft.TOKEN]) == 64
-    token = app.settings[gridcraft.TOKEN]
-    GridCraft.connect(True)
-    assert app.settings[gridcraft.TOKEN] == token  # open windows keep working
-    GridCraft.connect(False)
-    assert app.settings == {}
-
-
-def test_only_our_two_variables_are_written(monkeypatch):
-    """On a stand-in for the registry. The user's other variables live in the same key."""
-    key, told = {"Path": "theirs"}, []
-
-    class Registry:
-        HKEY_CURRENT_USER, KEY_SET_VALUE, REG_SZ = "HKCU", 2, 1
-
-        @staticmethod
-        def OpenKey(root, name, *how):
-            assert (root, name) == ("HKCU", "Environment")
-            return contextlib.nullcontext(key)
-
-        @staticmethod
-        def QueryValueEx(k, name):
-            if name not in k:
-                raise FileNotFoundError(name)
-            return k[name], 1
-
-        @staticmethod
-        def SetValueEx(k, name, zero, kind, value):
-            k[name] = value
-
-        @staticmethod
-        def DeleteValue(k, name):
-            if k.pop(name, None) is None:
-                raise FileNotFoundError(name)
-    monkeypatch.setattr(gridcraft, "winreg", Registry)
-    monkeypatch.setattr(gridcraft.os, "environ", {})
-    monkeypatch.setattr(gridcraft.ctypes.windll.user32, "SendMessageTimeoutW", lambda *a: told.append(a[1]))
-    both = {gridcraft.PORT: "0", gridcraft.TOKEN: TOKEN}
-    gridcraft._write_settings(both)
-    assert gridcraft._read_settings() == both == os.environ and key == {"Path": "theirs", **both}
-    gridcraft._write_settings(dict.fromkeys(both))
-    gridcraft._write_settings(dict.fromkeys(both))  # twice is fine
-    assert gridcraft._read_settings() == {} == os.environ and key == {"Path": "theirs"} and told == [0x1A] * 3
-
-
-def test_the_port_is_looked_up_by_process():
-    """Real Windows call, our own socket. One that listens to the whole network is not taken."""
-    others = gridcraft._port_of(os.getpid())
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        s.listen()
-        assert gridcraft._port_of(os.getpid()) in {s.getsockname()[1], others} - {0}
-        assert gridcraft._port_of(0xFFFFFFF0) == 0
+def test_a_window_with_another_token(app, hands):
+    app.token = "cd" * 32
+    assert "can't reach GridCraft" in say(hands, "fill down").error and app.hung_up == 1 and app.said == ["auth"]
 
 
 # --------------------------------------------------------------------- Claude

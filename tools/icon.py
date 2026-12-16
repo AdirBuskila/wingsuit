@@ -1,89 +1,112 @@
-"""Draws the Wingsuit icon: a flyer in a wingsuit whose wings are a sound wave.
+"""Draws every picture of the Wingsuit logo from the same 3D model that flies in the app.
 
-The bars are the same ones that move in the flyer while you talk.
 Usage: python -m tools.icon [--sheet]
 """
 from __future__ import annotations
 
 import io
+import math
 import sys
 from pathlib import Path
 
-from PIL import Image, ImageDraw
-from PySide6.QtCore import QBuffer, QByteArray, QIODevice, Qt
-from PySide6.QtGui import QGuiApplication, QImage, QPainter
-from PySide6.QtSvg import QSvgRenderer
+from PIL import Image, ImageDraw, ImageFont
+from PySide6.QtCore import QBuffer, QIODevice
+from PySide6.QtGui import QGuiApplication
 
-OUT = Path(__file__).resolve().parent.parent / "assets"
+from wingsuit.flyer3d import Pose, Renderer
 
-# (x offset from centre, top, bottom) on a 512 grid: torso, legs, then wings swept back.
-BODY = [(0, 168, 318), (44, 180, 432), (88, 208, 366), (132, 244, 344), (176, 284, 346), (218, 322, 352)]
-TILT = 24  # degrees, nose toward the upper right
-# At tray size thin gaps blur into mush, so use fewer, fatter bars.
-BODY_SMALL = [(0, 170, 300), (68, 190, 440), (136, 250, 372), (202, 312, 376)]
+ROOT = Path(__file__).resolve().parent.parent
+OUT = ROOT / "assets"
+CREAM = (255, 244, 230)
 
 
-def svg(style: str = "dusk", small: bool = False) -> str:
-    sky = {
-        "dusk": '<linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0F2747"/>'
-                '<stop offset=".58" stop-color="#2F6FA8"/><stop offset="1" stop-color="#FFB35C"/></linearGradient>',
-        "ink": '<linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1A212C"/>'
-               '<stop offset="1" stop-color="#0D1016"/></linearGradient>',
-        "day": '<linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2E8FE6"/>'
-               '<stop offset="1" stop-color="#9AD6FF"/></linearGradient>',
-    }[style]
-    flyer = {"dusk": "#FFF6E9", "ink": "#FFAA48", "day": "#FFFFFF"}[style]
-    bars, w, r, cy = (BODY_SMALL, 46, 45, 98) if small else (BODY, 30, 35, 112)
-    parts = []
-    for dx, top, bottom in bars:
-        for x in sorted({256 - dx, 256 + dx}):
-            parts.append(f'<rect x="{x - w / 2}" y="{top}" width="{w}" height="{bottom - top}" rx="{w / 2}"/>')
-    sun = '<circle cx="106" cy="560" r="150" fill="#FFE0A8" opacity=".75"/>' if style == "dusk" else ""
-    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><defs>{sky}'
-            f'<clipPath id="c"><rect width="512" height="512" rx="116"/></clipPath></defs>'
-            f'<g clip-path="url(#c)"><rect width="512" height="512" fill="url(#s)"/>{sun}</g>'
-            f'<g fill="{flyer}" transform="rotate({TILT} 256 262) translate(256 262) scale(.9) translate(-256 -268)">'
-            f'<circle cx="256" cy="{cy}" r="{r}"/>{"".join(parts)}</g></svg>')
+def pose(**more) -> Pose:
+    """The logo's pose: climbing to the upper right, one wing nearer to you, a little light inside."""
+    return Pose(**{"heading": math.radians(30), "roll": -0.24, "pitch": -0.20, "flap": 0.05, "cells": [0.12, 0.06, 0.0, 0.0, 0.0],
+                   "puff": [0.3] * 5, "glow": (1.0, 0.90, 0.66), **more})
 
 
-def render(source: str, size: int) -> Image.Image:
-    img = QImage(size, size, QImage.Format_ARGB32)
-    img.fill(Qt.transparent)
-    p = QPainter(img)
-    p.setRenderHint(QPainter.Antialiasing)
-    QSvgRenderer(QByteArray(source.encode())).render(p)
-    p.end()
+def picture(pen: Renderer, width: int, p: Pose, height: int = 0) -> Image.Image:
     buf = QBuffer()
     buf.open(QIODevice.WriteOnly)
-    img.save(buf, "PNG")
-    im = Image.open(io.BytesIO(bytes(buf.data()))).convert("RGBA")
-    # Qt ignores the SVG clip path, so round the corners here, drawn large for smooth edges.
-    mask = Image.new("L", (size * 8, size * 8))
-    ImageDraw.Draw(mask).rounded_rectangle((0, 0, size * 8 - 1, size * 8 - 1), radius=size * 8 * 116 // 512, fill=255)
-    im.putalpha(mask.resize((size, size), Image.LANCZOS))
-    return im
+    pen.draw(width, p, height).save(buf, "PNG")
+    return Image.open(io.BytesIO(bytes(buf.data()))).convert("RGBA")
+
+
+def icon(pen: Renderer, size: int) -> Image.Image:
+    # In the tray and the taskbar the flyer fills more of the tile, so it stays readable.
+    zoom, shift = (0.98, (-0.01, 0.04)) if size <= 32 else (0.90, (-0.005, 0.03)) if size <= 64 else (0.80, (0.0, 0.03))
+    big = max(512, size * 4)
+    im = picture(pen, big, pose(tile=True, zoom=zoom, shift=shift))
+    mask = Image.new("L", (big * 2, big * 2))
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, big * 2 - 1, big * 2 - 1), radius=big * 2 * 116 // 512, fill=255)
+    im.putalpha(mask.resize((big, big), Image.LANCZOS))
+    return im.resize((size, size), Image.LANCZOS)
+
+
+def mark(pen: Renderer) -> str:
+    """The flat one-colour logo: the model's own outline, for places a 3D picture can't go."""
+    size = 1024
+    zoom, lean = 0.86, math.radians(30)
+    im = picture(pen, size, pose(zoom=zoom, heading=lean, roll=0, pitch=0, flap=0, outline=0)).getchannel("A")
+    # The helmet is its own circle, with a gap under it, so the head stays clear at any size.
+    r, cx, cy = 0.205 * zoom * 512, 512 + 0.655 * zoom * 512 * math.sin(lean), 512 - 0.655 * zoom * 512 * math.cos(lean)
+    ImageDraw.Draw(im).ellipse((cx - r - 30, cy - r - 30, cx + r + 30, cy + r + 30), fill=0)
+    alpha = im.load()
+    # The outline of the filled shape, walked as a closed loop (Moore neighbours).
+    inside = lambda x, y: 0 <= x < size and 0 <= y < size and alpha[x, y] > 127
+    start = next((x, y) for y in range(size) for x in range(size) if inside(x, y))
+    ring = [(1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1)]
+    at, way, loop = start, 0, []
+    while not loop or at != start:
+        loop.append(at)
+        for turn in range(8):
+            k = (way + 6 + turn) % 8
+            if inside(at[0] + ring[k][0], at[1] + ring[k][1]):
+                at, way = (at[0] + ring[k][0], at[1] + ring[k][1]), k
+                break
+    n, w = len(loop), 5
+    smooth = [(sum(loop[(i + j) % n][0] for j in range(-w, w + 1)) / (2 * w + 1) / 2,
+               sum(loop[(i + j) % n][1] for j in range(-w, w + 1)) / (2 * w + 1) / 2) for i in range(0, n, 9)]
+    mid = lambda a, b: f"{(a[0] + b[0]) / 2:.1f} {(a[1] + b[1]) / 2:.1f}"
+    m = len(smooth)
+    path = f"M{mid(smooth[-1], smooth[0])}" + "".join(
+        f"Q{a[0]:.1f} {a[1]:.1f} {mid(a, smooth[(i + 1) % m])}" for i, a in enumerate(smooth)) + "Z"
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><title>Wingsuit</title>'
+            f'<g fill="#FF7A1F"><circle cx="{cx / 2:.1f}" cy="{cy / 2:.1f}" r="{r / 2:.1f}"/><path d="{path}"/></g></svg>\n')
+
+
+def social(pen: Renderer) -> Image.Image:
+    im = picture(pen, 2560, pose(tile=True, zoom=0.78, shift=(-1.02, 0.06)), 1280)
+    d = ImageDraw.Draw(im)
+    bold, text = (ImageFont.truetype(f"C:/Windows/Fonts/{name}", size) for name, size in (("seguisb.ttf", 236), ("segoeui.ttf", 84)))
+    d.text((1180, 360), "Wingsuit", CREAM, bold)
+    d.text((1192, 662), "Control Windows with your voice.", CREAM, text)
+    d.text((1192, 772), "Free and open source.", CREAM, text)
+    return im.convert("RGB").resize((1280, 640), Image.LANCZOS)
 
 
 def main() -> None:
-    QGuiApplication.instance() or QGuiApplication(sys.argv)
-    OUT.mkdir(exist_ok=True)
+    app = QGuiApplication.instance() or QGuiApplication(sys.argv)  # kept in a name, or Qt shuts down
+    pen = Renderer()
+    sizes = (256, 128, 64, 48, 32, 24, 16)
+    frames = [icon(pen, s) for s in sizes]
     if "--sheet" in sys.argv:
-        sheet = Image.new("RGB", (980, 900), "#777")
-        for row, style in enumerate(("dusk", "ink", "day")):
-            x = 20
-            for size in (256, 128, 64, 48, 32, 24, 16):
-                im = render(svg(style, size <= 48), size)
-                sheet.paste(im, (x, 20 + row * 290), im)
-                x += size + 24
-            zoom = render(svg(style, True), 16).resize((128, 128), Image.NEAREST)
-            sheet.paste(zoom, (x, 20 + row * 290), zoom)
+        sheet, x = Image.new("RGB", (1120, 560), "#777"), 20
+        for im in frames:
+            sheet.paste(im, (x, 20), im)
+            x += im.width + 20
+        for i, im in enumerate(frames[3:]):
+            zoomed = im.resize((240, 240), Image.NEAREST)
+            sheet.paste(zoomed, (20 + i * 270, 300), zoomed)
         sheet.save(OUT / "sheet.png")
         return
-    (OUT / "icon.svg").write_text(svg(), "utf-8")
-    render(svg(), 512).save(OUT / "icon.png")
-    sizes = (256, 128, 64, 48, 32, 24, 16)
-    frames = [render(svg(small=s <= 48), s) for s in sizes]
+    icon(pen, 1024).save(OUT / "icon.png", optimize=True)
     frames[0].save(OUT / "wingsuit.ico", sizes=[(s, s) for s in sizes], append_images=frames[1:])
+    (OUT / "icon.svg").write_text(mark(pen), "utf-8")
+    social(pen).save(OUT / "social.png", optimize=True)
+    picture(pen, 396, pose(heading=0, zoom=0.85, flap=0)).save(ROOT / "wingsuit" / "flyer.png", optimize=True)
+    app.processEvents()
 
 
 if __name__ == "__main__":

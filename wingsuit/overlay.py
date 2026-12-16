@@ -12,15 +12,32 @@ import math
 import os
 import threading
 import time
+from collections import deque
+from pathlib import Path
 
 from PySide6.QtCore import QObject, QPointF, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QGuiApplication, QLinearGradient, QPainter, QPainterPath, QPen, QRadialGradient
+from PySide6.QtGui import QColor, QCursor, QFont, QFontMetrics, QGuiApplication, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
 from PySide6.QtWidgets import QWidget
+
+from .flyer3d import Pose, Renderer
 
 INK, PAPER, DIM = QColor(17, 21, 28, 238), QColor(240, 243, 247), QColor(146, 156, 170)
 SKY, FLARE, STOP_RED, GRASS = QColor(108, 190, 255), QColor(255, 170, 72), QColor(255, 104, 92), QColor(112, 214, 150)
 TINT = {"idle": DIM, "listening": SKY, "thinking": SKY, "acting": FLARE, "confirm": FLARE, "done": GRASS, "error": STOP_RED}
+# The light inside the 3D flyer's suit. Like a lantern, it is nearly white; the halo around it carries the state's colour.
+LAMP = (1.0, 0.90, 0.66)
+LIGHT = {"listening": LAMP, "thinking": LAMP, "acting": LAMP, "confirm": LAMP, "done": (0.72, 1.0, 0.50), "error": (0.95, 0.03, 0.04)}
+STILL = str(Path(__file__).with_name("flyer.png"))
 BASE = (Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool | Qt.WindowDoesNotAcceptFocus)
+
+
+def _renderer():
+    """The 3D flyer's renderer, or None on a PC without OpenGL 3.3. Then a still picture stands in."""
+    try:
+        return Renderer()
+    except RuntimeError as e:
+        print("Using the still flyer:", e)
+        return None
 
 
 def _hide_from_capture(w: QWidget) -> None:
@@ -90,17 +107,23 @@ class Veil(QObject):
         done.set()
 
 
+def _wants_calm() -> bool:
+    """True when the user turned off animations in Windows."""
+    on = ctypes.c_int(1)
+    ctypes.windll.user32.SystemParametersInfoW(0x1042, 0, ctypes.byref(on), 0)
+    return not on.value
+
+
 class Flyer(QWidget):
-    """The character from the icon. Its bars are a sound wave, so the voice moves its body."""
+    """The character from the icon, in 3D. Your voice enters at the spine and travels out through the wings as light."""
     clicked = Signal()
     menu_wanted = Signal(object)
     moved = Signal()
     hovered = Signal(bool)
 
     BOX = 132
-    # (distance from the spine, top, bottom) on the icon's 512 grid, with the head at y = 98
-    BARS = [(0, 170, 318), (56, 184, 436), (112, 226, 374), (166, 276, 366), (214, 322, 372)]
-    SIZE = {"idle": 62.0, "listening": 88.0, "confirm": 80.0}
+    SIZE = {"idle": 68.0, "listening": 94.0, "confirm": 84.0}
+    ROLL_TIME = 0.62
 
     def __init__(self) -> None:
         super().__init__(None, BASE)
@@ -116,10 +139,15 @@ class Flyer(QWidget):
         self.at, self.speed = QPointF(g.center().x(), g.top() - 90), QPointF(0, 0)  # drops in from above
         self.target: QPointF | None = None
         self.leave_at = 0.0
-        self.size_now, self.tilt, self.roll, self.rolling = 62.0, 24.0, 0.0, 0.0
-        self.lift = [0.0] * len(self.BARS)
-        self.drag_from = None
-        self.last = time.monotonic()
+        self.calm = _wants_calm()
+        self.size_now, self.tilt, self.turning = 68.0, 24.0, 0.0
+        self.bank, self.pitch, self.flap, self.wind, self.look = 0.0, 0.0, -0.5, 1.0, 0.0
+        self.lit, self.light = [0.0] * 5, LIGHT["acting"]
+        self.voice = deque([0.0] * 16, 16)  # the last quarter second, newest first
+        self.drag_from, self.hover = None, False
+        self.born = self.last = self.since = time.monotonic()
+        self.rolled_at = 0.0 if self.calm else self.born + 0.1  # the entrance ends in a barrel roll
+        self.pen, self.still = _renderer(), None
         self.timer = QTimer(self, interval=16, timeout=self._tick)
         self.timer.start()
 
@@ -127,10 +155,13 @@ class Flyer(QWidget):
         _hide_from_capture(self)
 
     def set(self, state: str) -> None:
-        if state == "done" and self.state in ("acting", "thinking"):
-            self.rolling = 360.0  # a barrel roll for a job done
+        now = time.monotonic()
+        if state == "done" and self.state in ("acting", "thinking") and not self.calm:
+            self.rolled_at = now  # a barrel roll for a job done
         if state not in ("acting", "thinking"):
-            self.leave_at = min(self.leave_at, time.monotonic() + 0.35)
+            self.leave_at = min(self.leave_at, now + 0.35)
+        if state != self.state:
+            self.since = now
         self.state = state
 
     def fly_to(self, x: float, y: float) -> None:
@@ -146,6 +177,7 @@ class Flyer(QWidget):
             self.target = None
         away = self.target is not None
         goal = self.target or self.perch + QPointF(0, 2.5 * math.sin(now * 1.7))
+        was = QPointF(self.speed)
         if self.drag_from is None:
             k = 15.0 if away else 9.0  # a critically damped spring: quick out, gentle home
             for _ in range(2):
@@ -155,87 +187,144 @@ class Flyer(QWidget):
                 self.at += self.speed * h
         vx, vy = self.speed.x(), self.speed.y()
         fast = math.hypot(vx, vy)
+        braking = (math.hypot(was.x(), was.y()) - fast) / max(dt, 0.001)
+
+        def ease(value: float, want: float, rate: float) -> float:
+            return value + (want - value) * (1 - math.exp(-dt * rate))
+
+        # Heading is a springy turn that keeps its momentum, so a new target never makes it jump.
         if fast > 260:
             want = math.degrees(math.atan2(vx, -vy))  # nose into the wind
         elif away:
             want = -32.0
         else:
             want = 24.0 + 3 * math.sin(now * 1.1)
-            if self.state == "thinking":
-                want = 24.0 + 26 * math.sin(now * 3.2)
-        self.tilt += ((want - self.tilt + 180) % 360 - 180) * min(1.0, dt * (14 if fast > 260 else 8))
-        if self.rolling > 0:
-            step = min(self.rolling, dt * 620)
-            self.rolling -= step
-            self.roll = (self.roll + step) % 360
-            if self.rolling <= 0:
-                self.roll = 0.0
-        size = 66.0 if away else self.SIZE.get(self.state, 76.0)
-        self.size_now += (size - self.size_now) * min(1.0, dt * 11)
-        for i in range(len(self.lift)):
-            if self.state == "listening":
-                want = self.level * (0.75 + 0.35 * math.sin(now * 13 + i * 1.7)) + 0.05 * math.sin(now * 5 + i)
-            elif self.state in ("thinking", "acting"):
-                want = 0.16 * math.sin(now * 8 - i * 0.9)
-            else:
-                want = 0.05 * math.sin(now * 1.7 - i * 0.7)
-            self.lift[i] += (want - self.lift[i]) * min(1.0, dt * 22)
-        resting = self.state == "idle" and not away and fast < 8 and self.rolling <= 0
-        self.timer.setInterval(45 if resting else 16)
+        off = (want - self.tilt + 180) % 360 - 180
+        stiff = 17.0 if fast > 260 else 11.0
+        self.turning += (off * stiff * stiff - self.turning * 1.5 * stiff) * dt
+        self.tilt += self.turning * dt
+        # It leans into turns, folds its wings for speed and flares them to brake.
+        rush = min(1.0, fast / 1800)
+        breath = math.sin(now * 1.75)
+        sway = math.sin(now * 1.1 - 0.4)
+        self.bank = ease(self.bank, max(-0.9, min(0.9, self.turning * 0.0035)) - 0.22 + 0.06 * sway, 10)
+        self.pitch = ease(self.pitch, -0.18 + 0.35 * rush - max(-0.2, min(0.45, braking / 22000)), 12)
+        flare = max(0.0, min(0.5, braking / 16000))
+        beat = self.voice[0] * 0.30 if self.state == "listening" else 0.0
+        self.flap = ease(self.flap, 0.06 * breath - 0.30 * rush + flare + beat, 14)
+        self.wind = ease(self.wind, 0.10 + 1.1 * rush + (0.25 if self.state == "acting" else 0.0), 8)
+        self.look = ease(self.look, self._gaze(now, away), 7)
+        size = 70.0 if away else self.SIZE.get(self.state, 80.0)
+        self.size_now = ease(self.size_now, size, 11)
+        self._lights(now, dt)
+        # Every picture costs the same, so draw 60 a second only while it really moves.
+        still = fast < 8 and now - self.rolled_at > 1
+        resting = still and self.state == "idle" and not away and not self.hover
+        self.timer.setInterval(45 if resting else 30 if still else 16)
         self.move(round(self.at.x() - self.BOX / 2), round(self.at.y() - self.BOX / 2))
         self.update()
+
+    def _gaze(self, now: float, away: bool) -> float:
+        """Which way the head turns on the neck, in radians. At rest it follows the mouse."""
+        if self.state == "error":
+            t = now - self.since  # a quick "no"
+            return 0.0 if self.calm else 0.5 * math.sin(t * 22) * math.exp(-t * 4)
+        if self.state == "thinking":
+            return 0.45 * math.sin(now * 1.9)
+        if away or self.state == "acting":
+            return 0.0
+        d = QPointF(QCursor.pos()) - self.at
+        if math.hypot(d.x(), d.y()) < 30:
+            return 0.0
+        side = (math.degrees(math.atan2(d.x(), -d.y())) - self.tilt + 180) % 360 - 180
+        return max(-0.5, min(0.5, math.radians(side) * 0.35))
+
+    def _lights(self, now: float, dt: float) -> None:
+        """How bright each wing cell is, from the spine (0) to the wing tip (4)."""
+        self.voice.appendleft(self.level if self.state == "listening" else 0.0)
+        t = now - self.since
+        for i in range(5):
+            if self.state == "listening":
+                want = 0.06 + 1.2 * self.voice[min(15, round(i * 0.048 / max(dt, 0.012)))]  # 48 ms later than the cell before it
+            elif self.state in ("thinking", "acting"):
+                want = 0.9 * max(0.0, math.sin(now * (5.5 if self.state == "thinking" else 9) - i * 0.95)) ** 2
+            elif self.state == "confirm":
+                want = 0.45 + 0.30 * math.sin(now * 3.4)
+            elif self.state == "done":
+                want = max(0.0, 1.0 - abs(t - 0.10 - i * 0.07) / 0.32) + 0.25  # one wave out to the tips
+            elif self.state == "error":
+                want = 0.85 * math.exp(-t * 1.2) + 0.2
+            else:
+                want = (0.55 - 0.16 * i + 0.14 * math.sin(now * 2.2)) if self.live else 0.0
+            self.lit[i] += (max(0.0, min(1.0, want)) - self.lit[i]) * min(1.0, dt * 26)
+        goal = LIGHT["error"] if self.state == "idle" and self.live else LIGHT.get(self.state)
+        if goal:
+            self.light = tuple(a + (b - a) * min(1.0, dt * 14) for a, b in zip(self.light, goal))
+
+    def _roll(self) -> float:
+        """The barrel roll, 0 to 360 degrees: a small wind-up, then around with a soft landing."""
+        t = (time.monotonic() - self.rolled_at) / self.ROLL_TIME
+        if not self.rolled_at or not 0 <= t < 1:
+            return 0.0
+        if t < 0.16:
+            return -16 * math.sin(t / 0.16 * math.pi / 2)
+        u = (t - 0.16) / 0.84
+        return -16 + 376 * (1 - (1 - u) ** 3)
 
     # ------------------------------------------------------------- drawing
 
     def paintEvent(self, _) -> None:
         p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
         tint = STOP_RED if self.live and self.state == "idle" else TINT[self.state]
         mid = QPointF(self.BOX / 2, self.BOX / 2)
         halo = QRadialGradient(mid, self.BOX / 2)
-        strength = 0 if self.state == "idle" and not self.live else 90 + round(90 * self.level)
-        halo.setColorAt(0.2, QColor(tint.red(), tint.green(), tint.blue(), min(200, strength)))
-        halo.setColorAt(1, QColor(tint.red(), tint.green(), tint.blue(), 0))
+        strength = 0 if self.state == "idle" and not self.live else 70 + round(90 * self.level)
+        for spot, share in ((0.25, 1.0), (0.55, 0.42), (0.8, 0.1), (1.0, 0.0)):  # fades like light, with no visible rim
+            halo.setColorAt(spot, QColor(tint.red(), tint.green(), tint.blue(), round(min(170, strength) * share)))
         p.setPen(Qt.NoPen)
         p.setBrush(halo)
         p.drawEllipse(mid, self.BOX / 2, self.BOX / 2)
         p.setBrush(QColor(0, 0, 0, 1))  # almost invisible, but makes the whole flyer easy to click
         p.drawEllipse(mid, self.size_now * 0.5, self.size_now * 0.5)
-        k = self.size_now / 512
+        picture = self._picture()
+        if picture is None:
+            self._draw_still(p, mid)
+        else:
+            p.drawImage(QRectF(self.rect()), picture)
+
+    def _picture(self):
+        if self.pen is None:
+            return None
+        now = time.monotonic()
+        pose = Pose(time=(now - self.born) % 600, zoom=self.size_now / self.BOX, roll=self.bank + math.radians(self._roll()),
+                    pitch=self.pitch, heading=math.radians(self.tilt), flap=self.flap, wind=self.wind, look=self.look,
+                    glow=self.light, cells=self.lit, puff=[x * 0.9 for x in self.lit])
+        try:
+            return self.pen.draw(round(self.BOX * self.devicePixelRatioF()), pose)
+        except RuntimeError:  # the graphics driver restarted, or the session moved to another screen
+            self.pen = None
+            return None
+
+    def _draw_still(self, p: QPainter, mid: QPointF) -> None:
+        """The same flyer as one ready-made picture, turned and squashed."""
+        if self.still is None:
+            self.still = QPixmap(STILL)
+        side, squash = self.BOX, math.cos(math.radians(self._roll()))
         p.translate(mid)
         p.rotate(self.tilt)
-        squash = math.cos(math.radians(self.roll))
+        k = self.size_now / self.BOX / 0.85 * (1 + 0.10 * self.lit[0])  # the picture is drawn at 85% to leave room for its edge
         p.scale(k * (squash if abs(squash) > 0.08 else 0.08), k)
-        p.translate(-256, -268)
-        body = QPainterPath()
-        body.setFillRule(Qt.WindingFill)
-        body.addEllipse(QPointF(256, 98), 43, 43)
-        for (dx, top, bottom), lift in zip(self.BARS, self.lift):
-            grow = (bottom - top) * lift * 0.55
-            flap = -lift * dx * 0.42
-            up = grow * min(1.0, 0.12 + dx / 120)  # the bars by the spine grow down, clear of the head
-            for x in {256 - dx, 256 + dx}:
-                body.addRoundedRect(QRectF(x - 20, top - up + flap, 40, bottom - top + up + grow), 20, 20)
-        p.setPen(QPen(QColor(10, 20, 38, 235), 44, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-        p.setBrush(Qt.NoBrush)
-        p.drawPath(body)  # a dark edge keeps it readable on any wallpaper
-        sky = QLinearGradient(0, 60, 0, 440)
-        if self.state == "idle" and not self.live:
-            top, low = QColor(255, 246, 233), QColor(255, 179, 92)
-        else:
-            top, low = QColor(255, 250, 242), tint
-        sky.setColorAt(0.1, top)
-        sky.setColorAt(1, low)
-        p.setPen(Qt.NoPen)
-        p.setBrush(sky)
-        p.drawPath(body)
+        p.drawPixmap(QRectF(-side / 2, -side / 2, side, side), self.still, QRectF(self.still.rect()))
 
     # --------------------------------------------------------------- mouse
 
     def enterEvent(self, _) -> None:
+        self.hover = True
         self.hovered.emit(True)
 
     def leaveEvent(self, _) -> None:
+        self.hover = False
         self.hovered.emit(False)
 
     def mousePressEvent(self, e) -> None:
@@ -305,7 +394,7 @@ class Pill(QWidget):
         g, c = QGuiApplication.primaryScreen().availableGeometry(), self.flyer.perch
         self.below = c.y() < g.center().y()
         x = max(g.left(), min(round(c.x()) - self.width() // 2, g.right() - self.width()))
-        self.move(x, round(c.y()) + 40 if self.below else round(c.y()) - 40 - self.height())
+        self.move(x, round(c.y()) + 48 if self.below else round(c.y()) - 48 - self.height())
 
     def _hover(self, on: bool) -> None:
         self.hint = on

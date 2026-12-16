@@ -66,6 +66,7 @@ class Ears:
         self.on_partial, self.on_final, self.on_level = on_partial, on_final, on_level
         self.hands_free = False
         self.muted = False  # True while our own voice is playing
+        self.on_begin: Callable[[], None] = lambda: None  # a new sentence starts
         self.on_block: Callable[[np.ndarray], None] = lambda block: None  # every block we did not cause
         self._q: queue.Queue[np.ndarray] = queue.Queue(maxsize=400)
         self._pre: collections.deque = collections.deque(maxlen=int(self.PREROLL * RATE / BLOCK))
@@ -116,6 +117,7 @@ class Ears:
         with self._lock:
             self._reset(list(self._pre))
             self._held = True
+        self.on_begin()
 
     def cancel(self) -> None:
         with self._lock:
@@ -198,6 +200,7 @@ class Ears:
                 talking = True
                 with self._lock:
                     self._reset(list(self._pre))
+                self.on_begin()
             elif talking and not vad.is_speech_detected():
                 wait = more_to_come(self._partial[0]) if wait is None else wait - len(block) / RATE
                 if wait > 0:

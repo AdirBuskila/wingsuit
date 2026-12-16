@@ -189,7 +189,7 @@ def test_the_app_says_ready_only_once_claude_is_connected(monkeypatch):
     b, shown = brain(None), []
     me = NS(cfg={"voice": "", "speak": False, "hands_free": False}, _speaking=None, _partial=None, _final=None, _hotkey=lambda: None,
             bus=NS(level=NS(emit=None), ui=NS(emit=lambda s, t, *a: shown.append((t, b.connected.is_set())))),
-            pilot=NS(brain=b, busy=threading.Event(), rule=""), snaps=None)
+            pilot=NS(brain=b, busy=threading.Event(), rule="", begin_sentence=None), snaps=None)
     threading.Thread(target=b.start, daemon=True).start()
     time.sleep(0.1)
     app.App._load(me)

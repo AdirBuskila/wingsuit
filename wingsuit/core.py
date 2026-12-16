@@ -12,7 +12,7 @@ from typing import Callable
 
 from rapidfuzz import fuzz
 
-from . import control, obsidian, reflex
+from . import control, early, obsidian, reflex
 from .actions import Hands, Stopped
 from .brain import Brain
 from .crafts import photocraft
@@ -27,6 +27,7 @@ DEFAULTS = {
     "voice": "vits-piper-en_US-ljspeech-medium",
     "hands_free": False,
     "keep_log": True,
+    "early": True,  # open apps and sites while the rest of the sentence is still being said
     "vault": "",  # the Obsidian vault for notes, by name; empty for the one that is open
     "notes_folder": "Wingsuit",  # where new notes go inside the vault
     "perch": None,  # where the flyer rests, as shares of the screen
@@ -81,6 +82,8 @@ class Pilot:
         self._snap_ready = threading.Event()
         self._peek = threading.Event()
         self.last: dict = {}
+        self.sentence = early.Sentence()  # the one being said now
+        self._parting = False  # what runs is an early part of a sentence
         self._asked = ("", -1e9)  # the last request to Claude, and when
         for fn in (self._work, self._peeker, self._brakes, self.brain.start, self._index_apps):
             threading.Thread(target=fn, name=fn.__name__, daemon=True).start()
@@ -141,6 +144,13 @@ class Pilot:
             time.sleep(0.008)
 
     def stop(self) -> None:
+        if self.sentence.started:
+            self.sentence.stopped = True
+        while not self._jobs.empty():  # nothing that is waiting may start after a stop
+            try:
+                self._jobs.get_nowait()
+            except queue.Empty:
+                break
         self.hush()
         self.brain.interrupt()
         if self.asking.is_set():
@@ -173,7 +183,29 @@ class Pilot:
 
     # ----------------------------------------------------------- sentences
 
+    @property
+    def occupied(self) -> bool:
+        """Busy with an earlier request, not just with the start of this sentence."""
+        return self.busy.is_set() and not self._parting
+
+    def begin_sentence(self) -> None:
+        self.sentence = early.Sentence()
+
+    def hear_part(self, text: str) -> None:
+        """The words so far, while the user is still talking. A finished harmless part starts now."""
+        if not self.cfg.get("early", True) or self.asking.is_set() or self.hands.gliding or self.occupied:
+            return
+        sentence = self.sentence
+        try:
+            step = sentence.hear(text, self.apps)
+        except Exception as e:  # the microphone's thread must survive anything
+            print(f"early: {type(e).__name__}: {e}", flush=True)
+            return
+        if step:
+            self._jobs.put(("", {"part": (sentence, len(sentence.started) - 1, step)}, time.perf_counter()))
+
     def hear(self, text: str, info: dict | None = None, need_wake: bool = False) -> None:
+        sentence, self.sentence = self.sentence, early.Sentence()
         if self.asking.is_set():
             yes = reflex.answer(text)
             if yes is not None:
@@ -192,6 +224,9 @@ class Pilot:
             self.stop()
             self.ui("done", "Stopped", 1.2)
             return
+        if sentence.stopped:
+            self.ui("done", "Stopped", 1.2)
+            return
         said = reflex.normalize(text).lower()
         if self.live and said in LIVE_END:
             self.on_live(False)
@@ -206,8 +241,8 @@ class Pilot:
             self.stop()
             self.ui("done", "Stopped", 1.2)
             return
-        job = (text, info or {}, time.perf_counter())
-        if self.busy.is_set():
+        job = (text, {**(info or {}), **({"sentence": sentence} if sentence.started else {})}, time.perf_counter())
+        if self.occupied:
             if self.last.get("path") == "claude":  # keep going, with the correction
                 self.ui("thinking", text)
                 self.brain.steer(text, lambda: self._jobs.put(job))
@@ -248,8 +283,9 @@ class Pilot:
     def _work(self) -> None:
         while True:
             text, info, t0 = self._jobs.get()
+            part = info.get("part")
             try:
-                self._run(text, info, t0)
+                self._run_part(*part) if part else self._run(text, info, t0)
             except Stopped:
                 self.ui("done", "Stopped, you have the controls", 1.6)
             except Exception as e:
@@ -257,27 +293,59 @@ class Pilot:
                 self.ui("error", f"Something went wrong: {e}", 5)
             finally:
                 self.busy.clear()
-                self.last["finished"] = True
+                self._parting = False
+                if not part:
+                    self.last["finished"] = True
+
+    def _run_part(self, sentence: early.Sentence, index: int, step: dict) -> None:
+        """One early part. They share the queue with whole sentences, so the order is always the spoken one."""
+        if sentence.stopped or len(sentence.ran) != index:  # or the part before it failed
+            return
+        self._parting = True
+        self.hands.abort.clear()
+        self.busy.set()
+        res = self.hands.run([step], None)
+        self._snap = None  # what was read when the user started talking is out of date
+        if res.ok:
+            sentence.ran.append(res.done[-1])
+        else:
+            sentence.closed = True  # the whole sentence gets another try at the end
 
     def _run(self, text: str, info: dict, t0: float) -> None:
-        self.last = {"text": text, **info}
+        sentence: early.Sentence | None = info.pop("sentence", None)
+        done = "; ".join(sentence.ran) if sentence else ""
+        rest, names = text, sentence.started[:len(sentence.ran)] if sentence else []
+        self.last = {"text": text, **info, **({"early": done} if done else {})}
         self.hands.abort.clear()
         self.hands.typed = False
         self.hands.photo.begin()
         self.busy.set()
         # Most reflexes do not need the screen; only wait for it when a click might use it.
-        r = reflex.parse(text, self.apps, exe=control.exe_of(control.foreground()))
+        if done:
+            rest = early.left(text, names, self.apps)
+            changed = rest is None  # the user corrected themselves, or the first words were misheard
+            rest = text if changed else rest
+            if not reflex.normalize(rest) or reflex.normalize(rest).lower() in reflex.STOP:
+                self.last.update(path="early", ok=True, ms=round((time.perf_counter() - t0) * 1000))
+                self.ui("done", _sentence(done), 1.3)
+                return self._log()
+        r = reflex.parse(rest, self.apps, exe=control.exe_of(control.foreground()))
         if r and r.steps and r.steps[0]["do"] == "craft" and not photocraft.ready():
-            r = reflex.parse(text, self.apps) or r  # "undo" works as a key in any app
+            r = reflex.parse(rest, self.apps) or r  # "undo" works as a key in any app
         snap = None
         if r is None:
             snap = self._screen()
-            r = reflex.parse(text, self.apps, snap)
+            r = reflex.parse(rest, self.apps, snap)
         if r is None and info.get("snap"):
             self.ui("idle", "")  # nothing to send here
             return
         if r:
             self.last["path"] = "reflex"
+            if done and changed and r.steps:  # never twice, whatever the words turned into
+                r.steps = [s for s in r.steps if s not in sentence.steps[:len(sentence.ran)]]
+                if not r.steps:
+                    self.ui("done", _sentence(done), 1.3)
+                    return self._log()
             if r.rule:
                 return self._set_rule(r.rule)
             if r.say:
@@ -297,6 +365,8 @@ class Pilot:
             if res.ok or not game or self.hands.typed:
                 self._log()
                 if res.ok:
+                    if done and changed:
+                        res.done[-1] += f". Before that I {done}"
                     self.ui("done", _sentence(res.done[-1]), 4 if game or len(res.done[-1]) > 60 else 1.3)
                     if game:
                         self.speak(res.done[-1])
@@ -314,7 +384,10 @@ class Pilot:
         said = {w.lower() for w in re.findall(r"reply|forward|share", near, re.I)}
         self.hands.drafts = re.compile(f"(?:{'|'.join(said)})(?: all)?", re.I) if said else None
         try:
-            reply = self.brain.ask(text, snap, live)
+            reply = self.brain.ask(text, snap, live, *([done] if done else []))
+            if live and not reply.calls and not_for_us(reply.text, live) and _COMMAND.match(reflex.normalize(text)):
+                first, reply = reply, self.brain.ask(text, snap)  # plainly a command, so ask once more
+                reply.cost += first.cost
         finally:
             self.hands.drafts = None
         self.last.update(ms=round((time.perf_counter() - t0) * 1000), first_action_ms=reply.first_action_ms,
@@ -352,6 +425,10 @@ class Pilot:
             row = {"at": time.strftime("%Y-%m-%d %H:%M:%S"), **self.last}
             with open(ROOT / "wingsuit.log", "a", encoding="utf-8") as f:
                 f.write(json.dumps(row, ensure_ascii=False) + "\n")
+
+
+# "Make a canvas of ideas": nobody says this in passing, so Claude's "ignore" is a slip. "Make sure you" is not here.
+_COMMAND = re.compile(r"(?:make|create|write|draw|add|open|show|find|play|translate|summarize|explain)(?: me)? (?:an?|the|this|some|my)\b", re.I)
 
 
 def _sentence(s: str) -> str:

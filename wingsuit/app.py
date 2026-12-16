@@ -78,6 +78,7 @@ class App:
             rec = Recognizer(large if (large / "tokens.txt").exists() else MODELS / "speech-small")
             ears = Ears(rec, MODELS / "silero_vad.onnx", self._partial, self._final, self.bus.level.emit)
             ears.hands_free = self.cfg["hands_free"]
+            ears.on_begin = self.pilot.begin_sentence
             ears.on_block = lambda b: self.snaps.feed(b) if self.pilot.rule else None
             ears.start()
             self.ears = ears
@@ -274,18 +275,21 @@ class App:
     def _partial(self, text: str) -> None:
         if self.talking:
             self.bus.ui.emit("listening", text, 0.0, None)
+            self.pilot.hear_part(text)
         elif self.pilot.live:
             self.last_word = time.monotonic()
             if self.pill.state not in ("listening", "confirm"):
                 self.pilot.peek()
             if self.pill.state != "confirm":
                 self.bus.ui.emit("listening", text, 0.0, None)
-        elif self.ears.hands_free and not self.pilot.busy.is_set():
+                self.pilot.hear_part(text)
+        elif self.ears.hands_free and not self.pilot.occupied:
             from .core import WAKE
             if m := WAKE.match(text):
                 if self.pill.state != "listening":
                     self.pilot.peek()
                 self.bus.ui.emit("listening", text[m.end():], 0.0, None)
+                self.pilot.hear_part(text[m.end():])
 
     def _final(self, text: str, info: dict) -> None:
         # In hands-free mode a sentence counts only after the wake word. Push-to-talk needs none.

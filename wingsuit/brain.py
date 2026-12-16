@@ -241,7 +241,8 @@ class Brain:
 
     # ------------------------------------------------------------ one turn
 
-    def ask(self, text: str, snap: Snapshot, live: bool = False) -> Reply:
+    def ask(self, text: str, snap: Snapshot, live: bool = False, done: str = "") -> Reply:
+        """done is what already happened while the user was still saying this."""
         while not self.connected.wait(0.02):  # still starting up: connecting twice would only take longer
             if self.hands.abort.is_set():
                 return Reply(stopped=True)
@@ -251,7 +252,7 @@ class Brain:
                 return Reply(error=self.problem)
 
         async def go():
-            self._task = asyncio.ensure_future(self._ask(text, snap, live))
+            self._task = asyncio.ensure_future(self._ask(text, snap, live, done))
             try:
                 return await self._task
             except asyncio.CancelledError:
@@ -305,11 +306,14 @@ class Brain:
         return [self._results.pop(b.id, None) or _result(b.id, "Stopped by the user.", True)
                 for b in last["content"] if b.type == "tool_use"]
 
-    async def _ask(self, text: str, snap: Snapshot, live: bool) -> Reply:
+    async def _ask(self, text: str, snap: Snapshot, live: bool, done: str = "") -> Reply:
         t0, reply = time.perf_counter(), Reply()
         ms = lambda: round((time.perf_counter() - t0) * 1000)
         self._snap, self._notes, self._said, self._slips = snap, [], text, 0
         said = f"User said{' (live mode)' if live else ''}: {text}"
+        if done:
+            said += (f"\nAlready done while they were still speaking: {done}. Do not do that again. Do the rest, "
+                     "and if they changed their mind, only what they want now.")
         if self._context > self.RECYCLE_TOKENS:
             self._messages, self._results, self._context, self._photo = [], {}, 0, False
             said = "Earlier requests, for context: " + "; ".join(self._recap[-5:]) + "\n\n" + said

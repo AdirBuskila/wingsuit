@@ -8,8 +8,8 @@
 <a href="#install">Install</a> · <a href="#what-you-can-say">What you can say</a> · <a href="#the-brakes">The brakes</a> · <a href="#how-it-gets-this-fast">How it works</a> · <a href="#limits">Limits</a>
 </p>
 
-<p align="center"><a href="https://github.com/AdirBuskila/wingsuit/releases/latest"><img src="assets/demo.gif" width="820" alt="Wingsuit sorting an inbox, changing code and playing a game by voice"></a></p>
-<p align="center"><sub>Real app, real speed, with the gaps between commands trimmed. The pages are <a href="tools/stage">staged demo pages</a> and the voice is synthetic, so you can <a href="tools/film.py">film it again yourself</a>. <a href="https://github.com/AdirBuskila/wingsuit/releases/latest">Watch the full video with sound.</a></sub></p>
+<p align="center"><a href="https://github.com/AdirBuskila/wingsuit/releases/latest"><img src="assets/demo.gif" width="820" alt="Notepad opens before the sentence is finished, a photo becomes a YouTube cover, a canvas of ideas appears, and a taught command opens two apps"></a></p>
+<p align="center"><sub>Real app, real speed, with the gaps between commands trimmed and a synthetic voice. <a href="https://github.com/AdirBuskila/wingsuit/releases/latest">Watch the videos with sound.</a></sub></p>
 
 ## It plays, too
 
@@ -77,6 +77,9 @@ Simple commands work right away, offline, with no account. For everything else, 
 - "Play this game for me for about ten seconds." Then, while it plays: "Go faster."
 - "Solve this Sudoku." It reads the board, solves it and fills it in on your PC, with no AI call when the whole board is in view.
 - "From now on, every time I snap my fingers, hit send."
+
+<p align="center"><img src="assets/claude.gif" width="720" alt="Wingsuit sorting an inbox, replying with a chart, changing code and playing a game by voice"></p>
+<p align="center"><sub>Real speed, gaps trimmed. The pages are <a href="tools/stage">staged demo pages</a> and the voice is synthetic, so you can <a href="tools/film.py">film it again yourself</a>. <a href="https://github.com/AdirBuskila/wingsuit/releases/download/v0.1.0/wingsuit-launch.mp4">Watch the full film with sound.</a></sub></p>
 
 ### Teach it your own commands
 

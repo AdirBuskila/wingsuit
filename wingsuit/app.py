@@ -216,10 +216,7 @@ class App:
         if on:
             box = QMessageBox(QMessageBox.Question, "Wingsuit", app.INVITE, QMessageBox.Yes | QMessageBox.No,
                               flags=Qt.WindowStaysOnTopHint)
-            box.setInformativeText(
-                f"This changes one setting in {app.NAME} (connectAgents) and keeps a backup of its settings file.\n\n"
-                f"While {app.NAME} is open, programs running under your Windows account will then be able to control it. "
-                "You can undo this from the same menu.")
+            box.setInformativeText(app.consent())
             if box.exec() != QMessageBox.Yes:
                 return
         try:

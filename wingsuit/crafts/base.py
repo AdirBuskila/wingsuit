@@ -37,6 +37,7 @@ class Craft:
 
     def __init__(self) -> None:
         self.alive: Callable[[], None] = lambda: None  # raises when the user takes over
+        self.tell: Callable[[bool, str], None] = lambda ok, said: None  # news after the request, such as a finished export; any thread
         self.shot: Path | None = None  # the last screenshot Wingsuit took
         self.shot_of = ""  # what it shows
         self._link: Channel | None = None
@@ -93,28 +94,46 @@ class Craft:
         return settings_dir(control.path_of(pid) if pid else "", cls.NAME), pid
 
     @classmethod
+    def link(cls, where: Path, pid: int) -> tuple[int, str, str] | None:
+        """Port, token and way to sign in of the window with this process id, or None when it accepts nobody."""
+        found = published(where, pid)
+        return (*found, "challenge") if found else None
+
+    @classmethod
+    def no_link(cls) -> str:
+        """What the user has to do when the open window accepts nobody."""
+        if launcher_decides():
+            return "Turn on “Let AI agents use Craft apps” in the ArtCraft Launcher"
+        return f"I'm not connected to {cls.NAME}. Right-click the flyer and choose Connect {cls.NAME}"
+
+    @classmethod
     def ready(cls) -> bool:
         """It is open and lets us in. Reads one small file, so it is cheap to ask."""
         where, pid = cls.where()
-        return bool(pid and published(where, pid))
+        return bool(pid and cls.link(where, pid))
 
     @classmethod
     def shut_out(cls) -> str:
         """Why we can't edit although the app is in front, or '' when that is not the case."""
         if control.exe_of(control.foreground()) != cls.EXE or cls.ready():
             return ""
-        return f"Not connected to {cls.NAME}. Don't edit by clicking or keys. Tell the user to right-click the flyer and choose Connect {cls.NAME}."
+        return f"Don't edit in {cls.NAME} by clicking or keys. Tell the user this: {cls.no_link()}."
 
     @classmethod
     def installed(cls) -> bool:
+        return bool(cls.install_path())
+
+    @classmethod
+    def install_path(cls) -> str:
         for root in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
             try:
                 with winreg.OpenKey(root, rf"Software\{cls.NAME}") as k:
-                    if (Path(winreg.QueryValueEx(k, "InstallDir")[0]) / f"{cls.EXE}.exe").exists():
-                        return True
+                    exe = Path(winreg.QueryValueEx(k, "InstallDir")[0]) / f"{cls.EXE}.exe"
+                    if exe.exists():
+                        return str(exe)
             except OSError:
                 pass
-        return False
+        return ""
 
     @classmethod
     def present(cls) -> bool:
@@ -143,6 +162,22 @@ class Craft:
             return "Almost there. Turn on “Let AI agents use Craft apps” in the ArtCraft Launcher"
         return f"{cls.NAME} is connected. Open {cls.THING} and talk" if on else f"{cls.NAME} is disconnected"
 
+    @classmethod
+    def opens(cls, name: str) -> bool:
+        """Whether "open ..." with this name has to go through start()."""
+        return False
+
+    @classmethod
+    def start(cls, *files: str) -> None:
+        raise NotImplementedError
+
+    @classmethod
+    def consent(cls) -> str:
+        """What saying yes changes, for the question before connecting."""
+        return (f"This changes one setting in {cls.NAME} (connectAgents) and keeps a backup of its settings file.\n\n"
+                f"While {cls.NAME} is open, programs running under your Windows account will then be able to control it. "
+                "You can undo this from the same menu.")
+
     # ---------------------------------------------------------- connection
 
     @classmethod
@@ -167,12 +202,12 @@ class Craft:
             self._link = None
         if self._link:
             return self._link
-        found = published(where, pid)
+        found = self.link(where, pid)
         if not found:
-            raise CraftError("Turn on “Let AI agents use Craft apps” in the ArtCraft Launcher" if launcher_decides() else
-                             f"I'm not connected to {self.NAME}. Right-click the flyer and choose Connect {self.NAME}")
+            raise CraftError(self.no_link())
+        port, token, how = found
         try:
-            link = Channel(*found, self.LABEL)
+            link = Channel(port, token, self.LABEL, how)
         except CraftError as e:
             raise CraftError(f"I can't reach {self.NAME}: {e}") from None
         if pid != self._pid:

@@ -70,6 +70,8 @@ class Pilot:
         self.hands.card = lambda title, text: self.ui("card", text, 0, title)
         self.hands.notes = obsidian.Notes(cfg.get("vault") or "", cfg.get("notes_folder", "Wingsuit") or "")
         self.hands.notes.card = self.hands.card
+        for app in self.hands.crafts.values():
+            app.tell = self._news
         reflex.notes = self.hands.notes
         self.live = False  # every sentence is for us, no key and no wake word
         self.on_live: Callable[[bool], None] = lambda on: None
@@ -159,6 +161,15 @@ class Pilot:
             self._answer.put(False)
 
     # ------------------------------------------------------------- confirm
+
+    def _news(self, ok: bool, said: str) -> None:
+        """Something finished long after it was asked for. It waits for the request that is running now."""
+        def go():
+            while self.busy.is_set():
+                time.sleep(0.2)
+            self.ui("done" if ok else "error", said, 6)
+            self.speak(said)
+        threading.Thread(target=go, name="news", daemon=True).start()
 
     def _confirm(self, what: str) -> bool:
         while not self._answer.empty():

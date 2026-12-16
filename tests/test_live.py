@@ -197,3 +197,13 @@ def test_virtual_and_infrared_cameras_are_skipped():
     from wingsuit.capture import _NOT_A_CAMERA
     names = ["USB2.0 HD UVC WebCam", "USB2.0 IR UVC WebCam", "OBS Virtual Camera", "Logitech BRIO"]
     assert [n for n in names if not _NOT_A_CAMERA.search(n)] == ["USB2.0 HD UVC WebCam", "Logitech BRIO"]
+
+
+def test_two_threads_can_start_reading_the_screen_at_once():
+    """The first command after a start died when the peek and the command set this up together."""
+    import subprocess
+    import sys
+    code = ("import sys, threading\nfrom wingsuit.screen import Eyes\nb, bad = threading.Barrier(4), []\n"
+            "def go():\n    b.wait()\n    try:\n        Eyes()._uia()\n    except Exception as e:\n        bad.append(e)\n"
+            "ts = [threading.Thread(target=go) for _ in range(4)]\n[t.start() for t in ts]\n[t.join() for t in ts]\nsys.exit(len(bad))")
+    assert [subprocess.run([sys.executable, "-c", code]).returncode for _ in range(4)] == [0] * 4

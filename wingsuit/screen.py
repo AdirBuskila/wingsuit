@@ -118,7 +118,7 @@ def _clean(s, limit: int) -> str:
 class Eyes:
     """One instance per thread: COM objects are not shared between threads."""
 
-    _local = threading.local()
+    _local, _setup = threading.local(), threading.Lock()
 
     def __init__(self, max_elements: int = 260) -> None:
         self.max = max_elements
@@ -126,23 +126,28 @@ class Eyes:
     def _uia(self):
         loc = self._local
         if getattr(loc, "uia", None) is None:
-            import comtypes
-            import comtypes.client
-            control.com_init()
-            comtypes.client.GetModule("UIAutomationCore.dll")
-            from comtypes.gen import UIAutomationClient as A
-            uia = comtypes.CoCreateInstance(A.CUIAutomation8._reg_clsid_, interface=A.IUIAutomation2,
-                                            clsctx=comtypes.CLSCTX_INPROC_SERVER)
-            uia.ConnectionTimeout = 800
-            uia.TransactionTimeout = 1500
-            req = uia.CreateCacheRequest()
-            for p in PROPS:
-                req.AddProperty(p)
-            req.AutomationElementMode = 0  # properties only, no live references
-            cond = uia.CreateAndCondition(uia.CreatePropertyCondition(P_OFFSCREEN, False),
-                                          uia.CreatePropertyCondition(P_CONTROL, True))
-            loc.uia, loc.req, loc.cond = uia, req, cond
+            with self._setup:  # Windows can fail one of two threads that do this at the same moment
+                self._open(loc)
         return loc.uia, loc.req, loc.cond
+
+    @staticmethod
+    def _open(loc) -> None:
+        import comtypes
+        import comtypes.client
+        control.com_init()
+        comtypes.client.GetModule("UIAutomationCore.dll")
+        from comtypes.gen import UIAutomationClient as A
+        uia = comtypes.CoCreateInstance(A.CUIAutomation8._reg_clsid_, interface=A.IUIAutomation2,
+                                        clsctx=comtypes.CLSCTX_INPROC_SERVER)
+        uia.ConnectionTimeout = 800
+        uia.TransactionTimeout = 1500
+        req = uia.CreateCacheRequest()
+        for p in PROPS:
+            req.AddProperty(p)
+        req.AutomationElementMode = 0  # properties only, no live references
+        cond = uia.CreateAndCondition(uia.CreatePropertyCondition(P_OFFSCREEN, False),
+                                      uia.CreatePropertyCondition(P_CONTROL, True))
+        loc.uia, loc.req, loc.cond = uia, req, cond
 
     def _roots(self, hwnd: int) -> list[int]:
         """The front window plus its menus and pop-ups, topmost first."""

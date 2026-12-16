@@ -7,6 +7,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from .crafts import photocraft
 from .screen import Element, Snapshot
 
 ALLOW, CONFIRM, BLOCK = "allow", "confirm", "block"
@@ -38,6 +39,7 @@ _GAME_KEYS = {"up", "down", "left", "right", "space", "pageup", "pagedown", *"ab
 TERMINALS = {"windowsterminal", "powershell", "pwsh", "cmd", "conhost", "mintty", "wezterm-gui", "alacritty"}
 WRITERS = {"notepad", "winword", "excel", "powerpnt", "obsidian", "onenote", "wordpad", "notepad++"}
 WALLETS = {"ledger live", "ledger wallet", "exodus", "electrum", "metamask"}
+_SAVE, _SAVE_MSG = re.compile(r"\W*save\b(?! as| a copy| for web)", re.I), "Save over the original file"
 _WALLET_MSG = "I don't operate wallet apps. Please do that one yourself."
 
 
@@ -48,6 +50,9 @@ def _field(el: Element | None) -> str:
 def check(step: dict, snap: Snapshot, target: Element | None) -> Verdict:
     """Judge one step against what is on screen. `target` is what a click would land on."""
     do, exe = step.get("do"), snap.exe
+    if do == "craft":
+        params = step.get("params")
+        return Verdict(*photocraft.judge(str(step.get("command") or ""), params if isinstance(params, dict) else {}))
     if exe in WALLETS and do in ("click", "double_click", "right_click", "drag", "type", "key"):
         return Verdict(BLOCK, _WALLET_MSG)
     if do == "right_click":
@@ -61,6 +66,8 @@ def check(step: dict, snap: Snapshot, target: Element | None) -> Verdict:
             return Verdict(CONFIRM, f"Click at {step.get('x')}, {step.get('y')}, where I can't read the control")
         if target.kind in ("edit", "document", "text", "combo"):
             return OK
+        if exe == photocraft.EXE and _SAVE.match(target.name):
+            return Verdict(CONFIRM, _SAVE_MSG)
         # Long names are usually content (an email subject, a video title), not a command.
         if len(target.name) <= 60 and _RISKY.search(target.name):
             return Verdict(CONFIRM, f"Click “{target.name}”")
@@ -86,6 +93,8 @@ def check(step: dict, snap: Snapshot, target: Element | None) -> Verdict:
             return Verdict(CONFIRM, "Delete the selected item")
         if last == "space" and focused and focused.kind == "button" and _RISKY.search(focused.name):
             return Verdict(CONFIRM, f"Press “{focused.name}”")
+        if exe == photocraft.EXE and last == "s" and "ctrl" in keys and "shift" not in keys:
+            return Verdict(CONFIRM, _SAVE_MSG)
         if last == "r" and ("win" in keys or "windows" in keys):
             return Verdict(CONFIRM, "Open the Run box")
         return OK

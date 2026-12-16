@@ -16,6 +16,8 @@ from typing import Any, Callable
 
 from . import capture
 from .actions import STEPS, Hands, Stopped
+from .crafts import photocraft
+from .crafts.channel import CraftError
 from .screen import Eyes, Snapshot, screenshot, window_rect
 
 SYSTEM = """You operate a Windows 10 PC for the user, by voice. Speed matters more than anything except \
@@ -44,7 +46,8 @@ yourself; just take the step. If the user says no, stop. Never type passwords, c
 Never place trades or move money. Do only what was asked, nothing extra.
 
 capture and record put the picture or video on the clipboard, so follow with a click into the message and \
-ctrl+v to attach it. For a new line in a message use \\n in the text or shift+enter, since enter may send it. They take an id, a box from a look image (img_x, img_y, to_img_x, to_img_y) or the front window.
+ctrl+v to attach it. For a new line in a message use \\n in the text or shift+enter, since enter may send it. They take an id, a box from a look image (img_x, img_y, to_img_x, to_img_y) or the front window. \
+For just one part of a window (a formula, a chart), use look first and then capture a box tight around it, unless one element is exactly that part.
 card floats a short list or note over the screen until closed. Use it when the user asks for a list, a summary \
 or several facts; put one item per line, and do not repeat it aloud: say five words at most. Plain answers go in your text.
 look with source=camera sees what the user holds up to the webcam. Use it only when they show you something.
@@ -183,6 +186,9 @@ class Brain:
         self._said = ""
         self._context = 0
         self._think = False
+        self.connected = threading.Event()  # cleared while start() is running
+        self.connected.set()
+        self._photo = False  # PhotoCraft has been open in this conversation, so its tool is there
         threading.Thread(target=self._run_loop, name="brain", daemon=True).start()
 
     def _run_loop(self) -> None:
@@ -200,11 +206,14 @@ class Brain:
             import anthropic
             self.client = anthropic.AsyncAnthropic(api_key=saved_key(), timeout=30, max_retries=1)
             await self.client.messages.create(**self._request([{"role": "user", "content": "ok"}], 1))
+        self.connected.clear()
         try:
             self._call(go())
             self.problem = ""
         except Exception as e:
             self.problem = f"{type(e).__name__}: {e}"
+        finally:
+            self.connected.set()
 
     def warm(self) -> None:
         """Reopen an idle connection while the user is still talking."""
@@ -218,7 +227,8 @@ class Brain:
 
     def _request(self, messages: list[dict], max_tokens: int) -> dict:
         think = self._think and max_tokens > 1
-        return dict(model=self.model, max_tokens=max_tokens * 6 if think else max_tokens, system=SYSTEM, tools=TOOLS,
+        return dict(model=self.model, max_tokens=max_tokens * 6 if think else max_tokens, system=SYSTEM,
+                    tools=TOOLS + [photocraft.TOOL] if self._photo else TOOLS,
                     messages=messages, cache_control={"type": "ephemeral"},
                     output_config={"effort": "medium" if think else self.effort},
                     **({"thinking": {"type": "disabled"}} if "haiku" in self.model and not think else {}))
@@ -226,6 +236,9 @@ class Brain:
     # ------------------------------------------------------------ one turn
 
     def ask(self, text: str, snap: Snapshot, live: bool = False) -> Reply:
+        while not self.connected.wait(0.02):  # still starting up: connecting twice would only take longer
+            if self.hands.abort.is_set():
+                return Reply(stopped=True)
         if self.client is None or self.problem:
             self.start()
             if self.problem:
@@ -237,7 +250,11 @@ class Brain:
                 return await self._task
             except asyncio.CancelledError:
                 return Reply(stopped=True)
-        return self._call(go())
+        self.hands.planned = True
+        try:
+            return self._call(go())
+        finally:
+            self.hands.planned = False
 
     def steer(self, text: str, missed: Callable[[], None]) -> None:
         """Pass new words to the request in progress; missed() runs if it had just ended."""
@@ -288,12 +305,13 @@ class Brain:
         self._snap, self._notes, self._said = snap, [], text
         said = f"User said{' (live mode)' if live else ''}: {text}"
         if self._context > self.RECYCLE_TOKENS:
-            self._messages, self._results, self._context = [], {}, 0
+            self._messages, self._results, self._context, self._photo = [], {}, 0, False
             said = "Earlier requests, for context: " + "; ".join(self._recap[-5:]) + "\n\n" + said
         self._recap.append(text[-200:])
         recent = " ".join([*self._recap[-3:], snap.title])  # "finish it" goes on from "solve this"
         self._think = bool(_PUZZLE.search(recent)) and not _SUDOKU.search(recent)
-        content = self._owed() + [{"type": "text", "text": f"{said}\n\n{_screen(snap)}"}]
+        picture = await asyncio.to_thread(self._picture)
+        content = self._owed() + [{"type": "text", "text": f"{said}\n\n{_screen(snap)}{picture}"}]
         self._messages.append({"role": "user", "content": content})
         try:
             for _ in range(self.MAX_ROUNDS):
@@ -341,6 +359,49 @@ class Brain:
 
     # --------------------------------------------------------------- tools
 
+    def _picture(self) -> str:
+        """What is open in PhotoCraft, when it is open and lets us in."""
+        if not photocraft.ready():
+            why = photocraft.shut_out()
+            return f"\n\n<photocraft>\n{why}\n</photocraft>" if why else ""
+        self._photo = True
+        try:
+            return f"\n\n<photocraft>\n{self.hands.photo.describe()}\n</photocraft>"
+        except CraftError as e:
+            return f"\n\n<photocraft>\n{e}\n</photocraft>"
+
+    async def _edit(self, args: dict, reply: Reply) -> tuple[Any, bool, bool]:
+        """The photo tool."""
+        find, commands = args.get("find"), args.get("commands") or []
+        if not isinstance(commands, list) or not all(isinstance(c, dict) for c in commands) or not (find or commands):
+            return "Use commands as a list of objects, or find.", False, True
+        out = []
+        if find:
+            try:
+                out.append(await asyncio.to_thread(self.hands.photo.find, str(find)))
+            except CraftError as e:
+                return str(e), False, True
+        if not commands:
+            return out[0], False, False
+        steps = [{"do": "craft", "command": c.get("command"), "params": c.get("params") or {}} for c in commands]
+        res = await asyncio.to_thread(self.hands.run, steps, self._snap)
+        judge_it = res.ok and any(s["command"] in photocraft.LOOK_AFTER for s in steps)
+        if res.ok and args.get("finish") is True and not find and not judge_it:
+            reply.text = str(args.get("say") or "").strip()
+            return "Finished.", True, False
+        out += ["Done: " + "; ".join(res.done)] if res.done else []
+        out += ["Problem: " + res.error] if res.error else []
+        out += ["Answers:\n" + res.output] if res.output else []
+        said = "\n".join(out) + await asyncio.to_thread(self._picture)
+        if judge_it:
+            try:
+                data = await asyncio.to_thread(self.hands.photo.preview)
+            except (CraftError, OSError):
+                return said, False, False
+            return [{"type": "text", "text": said + "\n\nThe PhotoCraft window now:"},
+                    {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": data}}], False, False
+        return said, False, not res.ok
+
     async def _tool(self, name: str, args: Any, reply: Reply) -> tuple[Any, bool, bool]:
         """Returns (content for Claude, request finished, failed)."""
         if not isinstance(args, dict):
@@ -350,6 +411,8 @@ class Brain:
                 return await self._look(args), False, False
             except OSError as e:
                 return f"That did not work: {e}", False, True
+        if name == "photo":
+            return await self._edit(args, reply)
         steps = args.get("steps")
         if name != "act" or not isinstance(steps, list) or not all(isinstance(s, dict) for s in steps):
             return "Use act with steps as a list of objects.", False, True

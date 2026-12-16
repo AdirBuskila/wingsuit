@@ -15,6 +15,7 @@ from rapidfuzz import fuzz
 from . import control, reflex
 from .actions import Hands, Stopped
 from .brain import Brain
+from .crafts import photocraft
 from .screen import Eyes, Snapshot
 
 ROOT = Path(os.environ.get("WINGSUIT_HOME") or Path.home() / ".wingsuit")  # short path: many libraries break past 260 characters
@@ -257,9 +258,12 @@ class Pilot:
         self.last = {"text": text, **info}
         self.hands.abort.clear()
         self.hands.typed = False
+        self.hands.photo.begin()
         self.busy.set()
         # Most reflexes do not need the screen; only wait for it when a click might use it.
-        r = reflex.parse(text, self.apps)
+        r = reflex.parse(text, self.apps, exe=control.exe_of(control.foreground()))
+        if r and r.steps and r.steps[0]["do"] == "craft" and not photocraft.ready():
+            r = reflex.parse(text, self.apps) or r  # "undo" works as a key in any app
         snap = None
         if r is None:
             snap = self._screen()
@@ -288,11 +292,11 @@ class Pilot:
             if res.ok or not game or self.hands.typed:
                 self._log()
                 if res.ok:
-                    self.ui("done", res.done[-1].capitalize(), 4 if game else 1.3)
+                    self.ui("done", _sentence(res.done[-1]), 4 if game else 1.3)
                     if game:
                         self.speak(res.done[-1])
                 else:
-                    self.ui("error", res.error.split("failed: ", 1)[-1].capitalize(), 4)
+                    self.ui("error", _sentence(res.error.split("failed: ", 1)[-1]), 4)
                 return
             snap = self.eyes.snapshot()  # no board found: Claude can scroll to it or start the game
         self.last["path"] = "claude"
@@ -343,6 +347,10 @@ class Pilot:
             row = {"at": time.strftime("%Y-%m-%d %H:%M:%S"), **self.last}
             with open(ROOT / "wingsuit.log", "a", encoding="utf-8") as f:
                 f.write(json.dumps(row, ensure_ascii=False) + "\n")
+
+
+def _sentence(s: str) -> str:
+    return s[:1].upper() + s[1:]  # capitalize() would change file names
 
 
 def not_for_us(reply: str, live: bool) -> bool:

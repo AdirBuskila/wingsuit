@@ -11,11 +11,15 @@ from typing import Callable
 from urllib.parse import quote_plus, urlparse
 
 from . import capture, control, games, safety
+from .crafts import photocraft
+from .crafts.channel import CraftError
 from .screen import Element, Eyes, Snapshot, window_rect
 
 STEPS = ("click", "double_click", "right_click", "drag", "type", "key", "scroll", "open", "switch",
          "window", "url", "volume", "wait", "powershell", "repeat", "capture", "record", "card",
          "sudoku", "snake")
+_BY_HAND = {"click", "double_click", "right_click", "drag", "type", "key", "repeat", "sudoku", "snake"}
+CRAFT = "craft"  # a command for a Craft app; Claude reaches it through its own tool, not through act
 
 
 class Stopped(Exception):
@@ -47,10 +51,15 @@ class Hands:
         self.drafts: re.Pattern | None = None  # the same, but only until something has been typed
         self.typed = False
         self.snap = Snapshot()
+        self.photo = photocraft.PhotoCraft()
+        self.photo.alive = self._alive
+        self.planned = False  # these steps are Claude's idea, not the user's own words
 
     def run(self, steps: list[dict], snap: Snapshot | None = None) -> Result:
         res = Result()
-        self.snap = snap or self.eyes.snapshot(False)
+        # A Craft app's own commands don't need the screen, so don't wait for it.
+        blind = snap is None and all(isinstance(s, dict) and s.get("do") == CRAFT for s in steps)
+        self.snap = snap or (Snapshot() if blind else self.eyes.snapshot(False))
         self.nudge.clear()
         control.pointer.arm()
         try:
@@ -62,10 +71,12 @@ class Hands:
                         # Claude sometimes puts the name in a neighbouring field.
                         name = next((step[k] for k in ("title", "window", "name", "text", "search") if step.get(k)), "")
                         step = dict(step, app=str(name))
-                    if do not in STEPS:
+                    if do not in STEPS and do != CRAFT:
                         raise StepError(f"unknown action {do!r}")
+                    if self.planned and do in _BY_HAND and control.exe_of(control.foreground()) == photocraft.EXE:
+                        raise StepError(f"{photocraft.NAME} is never clicked or typed into, only edited with the photo tool")
                     res.done.append(getattr(self, f"_do_{do}")(step, res))
-                except (StepError, ValueError, TypeError, control.InputBlocked, OSError) as e:
+                except (StepError, ValueError, TypeError, control.InputBlocked, OSError, CraftError) as e:
                     res.ok, res.error = False, f"step {i + 1} ({step.get('do')}) failed: {e}"
                     break
         finally:
@@ -400,9 +411,12 @@ class Hands:
         return None if step.get("whole_screen") else capture.front_window()
 
     def _do_capture(self, step, res) -> str:
-        path = capture.shot(self._area(step, res))
+        part = any(step.get(k) is not None for k in ("id", "to_x"))
+        of = ("part of " if part else "all of ") + f"“{control.title_of(control.foreground())[:60]}”"
+        path = self.photo.shot = capture.shot(self._area(step, res))
+        self.photo.shot_of = of
         self.show("Screenshot copied", None)
-        return f"screenshot copied, ready to paste; saved as {path}"
+        return f"screenshot of {of} copied, ready to paste; saved as {path}"
 
     def _do_record(self, step, res) -> str:
         s = max(1.0, min(float(step.get("seconds") or 3), 30))
@@ -498,6 +512,28 @@ class Hands:
         s = max(0.05, min(float(step.get("seconds") or 0.5), 10))
         self._pause(s)
         return f"waited {s:g}s"
+
+    def _do_craft(self, step, res) -> str:
+        command, params = str(step.get("command") or ""), step.get("params") or {}
+        if not isinstance(params, dict):
+            raise StepError("params must be an object")
+        params = {k: int(v) if k in ("layer", "above") and str(v).isdigit() else v for k, v in params.items()}
+        self._gate(step, None)
+        self._alive()
+        self.show("Exporting" if command == "export" else photocraft.label(command), self._over_picture())
+        said, out = self.photo.run(command, params)
+        if answer := photocraft.brief(out):
+            res.output += f"{command}: {answer}\n"
+        return said
+
+    @staticmethod
+    def _over_picture() -> tuple[int, int] | None:
+        """Where the flyer hovers while a Craft app edits: high over the picture, clear of most of it."""
+        hwnd = control.foreground()
+        if control.exe_of(hwnd) != photocraft.EXE:
+            return None
+        l, t, r, b = window_rect(hwnd)
+        return (l + r) // 2, t + (b - t) // 5
 
     def _do_powershell(self, step, res) -> str:
         cmd = str(step.get("text") or "").strip()

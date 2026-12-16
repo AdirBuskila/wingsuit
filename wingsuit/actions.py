@@ -454,12 +454,14 @@ class Hands:
                 self.show(f"Switch to {w['title'][:40]}", None)
                 self._refresh()
                 return f"switched to its open window, {w['title']}"
-        hit = self.apps.find(name)
+        ours = next((app for app in crafts.APPS.values() if app.opens(name)), None)  # it only lets us in if we open it
+        hit = (ours.NAME, "") if ours else self.apps.find(name)
         if not hit:
             raise StepError(f'no app called "{name}" in the Start menu')
+        ours = ours or next((app for app in crafts.APPS.values() if app.opens(hit[0])), None)
         self.show(f"Open {hit[0].title()}", None)
         before, old = control.foreground(), {w["hwnd"] for w in control.windows()}
-        self.apps.launch(hit[1])
+        ours.start() if ours else self.apps.launch(hit[1])
         came, end = False, time.monotonic() + 6
         while not came and time.monotonic() < end:
             if came := control.wait_new_foreground(before, 0.3, self.abort):

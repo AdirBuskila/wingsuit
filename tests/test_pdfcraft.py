@@ -670,3 +670,21 @@ def test_the_tool_is_short_and_names_every_command():
     words = pdfcraft.TOOL["description"]
     assert len(words) < len(crafts.APPS["photocraft"].TOOL["description"]) * 0.75
     assert not [c for c in pdfcraft.OURS | set(pdfcraft.ASKS) | set(pdfcraft.EDITS) if not re.search(rf"\b{c}\b", words)]
+
+
+def test_a_picture_asks_the_window_to_draw(app, hands, monkeypatch):
+    """PdfCraft draws only when something changes, and a picture of a still window never came."""
+    asked, real = [], app.answer
+
+    def slow(method, p):
+        if method == "ui.screenshot":
+            end = time.monotonic() + 3
+            while not asked and time.monotonic() < end:
+                time.sleep(0.02)
+            if not asked:
+                raise ValueError("the window is not drawing frames")
+        return real(method, p)
+    monkeypatch.setattr(app, "answer", slow)
+    monkeypatch.setattr(pdfcraft.control, "windows", lambda: [{"exe": "pdfcraft", "hwnd": 7}, {"exe": "chrome", "hwnd": 8}])
+    monkeypatch.setattr(pdfcraft.ctypes.windll.user32, "RedrawWindow", lambda hwnd, *a: asked.append(hwnd.value))
+    assert hands.crafts["pdfcraft"].preview() and set(asked) == {7}

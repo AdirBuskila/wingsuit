@@ -474,7 +474,7 @@ export {format: csv|xlsx|pdf, name?, place?: desktop|downloads|pictures|document
 Give place only when the user named one, replace only if the user asked to overwrite.
 
 GridCraft's: home.insertRows, .deleteRows, .hideRows, .unhideRows {rows: "3:5"}; home.insertColumns, .deleteColumns, .hideColumns, .unhideColumns {cols: "B:C"}: new ones come before. \
-home.columnWidth {cols, chars}, home.autofitColumnWidth {cols}. home.borders {range, preset: all|outside|bottom|none}. home.conditionalFormat {range, rule}, home.clearRules {range}. \
+home.columnWidth {cols, chars}, home.autofitColumnWidth {cols}. home.borders {range, preset: all|outside|bottom|none}. home.conditionalFormat {range, rule: {type: cellIs, operator: greater|less|equal|between, value, value2?, preset: lightRedFill|yellowFill|greenFill|redText} or {type: duplicate|top10|aboveAverage|blanks, preset} or {type: colorScale|dataBar}}, home.clearRules {range}. \
 edit.fillSeries {range, type: linear|date, step}. edit.clearFormats {range}. home.insertSheet {name}, sheet.rename {sheet?, name}, sheet.next, sheet.previous {}. \
 view.freezeTopRow, .freezeFirstColumn, .unfreezePanes {}, view.freezePanes {cell}. chart.set {title, type, legend, xTitle, yTitle}, chart.delete {}. table.totalRow {on}. edit.redo {}. \
 home.deleteSheet {sheet} and data.removeDuplicates {range, columns, header} ask the user first. find gives exact parameters for a word, such as "border".
@@ -814,6 +814,11 @@ class GridCraft(Launched):
                 said, out = getattr(self, f"_{command}")(params)
             else:
                 said, out = _done(command, params), self._pass_on(command, params)
+                if command == "data.removeDuplicates":
+                    n = out.get("removed") if isinstance(out, dict) else None
+                    if not n:
+                        return ("found no duplicate rows" if n == 0 else "asked for it, but can't tell whether rows were removed"), out
+                    said = f"deleted {n} duplicate row{'s' if n != 1 else ''}, {out.get('remaining')} left"
         finally:
             alive, self.alive = self.alive, lambda: None  # also when the user took over halfway
             try:

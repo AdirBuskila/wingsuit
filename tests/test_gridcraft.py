@@ -650,3 +650,16 @@ def test_claude_hears_about_an_error_in_a_formula(app, hands):
 def test_find_shows_only_what_is_allowed(app, hands):
     found = hands.crafts["gridcraft"].find("border")
     assert found.startswith("home.borders") and "file.close" not in found
+
+
+@pytest.mark.parametrize("answer, said", [({"removed": 2, "remaining": 5}, "deleted 2 duplicate rows, 5 left"), ({"removed": 1, "remaining": 5}, "deleted 1 duplicate row, 5 left"),
+                                          ({"removed": 0, "remaining": 7}, "found no duplicate rows"), (None, "asked for it, but can't tell whether rows were removed")])
+def test_duplicates_are_counted_before_it_says_so(app, hands, monkeypatch, answer, said):
+    def removes(self, command, params):
+        if answer and answer["removed"]:
+            app.undo_steps.append("Remove Duplicates")
+        return answer
+    monkeypatch.setattr(GridCraft, "_pass_on", removes)
+    monkeypatch.setattr(GridCraft, "_history", lambda self: list(app.undo_steps))
+    hands.says = True
+    assert do(hands, "data.removeDuplicates", range="A1:D5", columns=["A"]).done == [said]

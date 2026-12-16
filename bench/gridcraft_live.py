@@ -43,6 +43,14 @@ CHECKS = [
     (("table", {}), "table"), (("add_column", {"name": "Double", "formula": "=[Price]*2"}), "4 rows", "F2", [[1800]]),
     ("show only rows where double is above 1000", "1 of 4"), ("show only rows where double is above 99999", "!No row"),
     ("show only rows where city is Haifa", "of 4"), ("show all rows", "all rows"), ("sort by item", "lowest first", "A2", [["Chair"]]),
+    (("write", {"at": "L1", "rows": [["x"], ["a"], ["b"], ["a"], ["a"]]}), "filled"),
+    (("data.removeDuplicates", {"range": "L1:L5", "columns": ["L"], "header": True}), "deleted 2 duplicate rows, 2 left", "L1:L5", [["x"], ["a"], ["b"], [None], [None]]),
+    (("data.removeDuplicates", {"range": "L1:L3", "columns": ["L"], "header": True}), "found no duplicate rows"),
+    (("home.conditionalFormat", {"range": "C2:C5", "rule": {"type": "cellIs", "operator": "greater", "value": 200, "preset": "lightRedFill"}}), "conditional format"),
+    (("home.conditionalFormat", {"range": "C2:C5", "rule": {"type": "duplicate", "preset": "yellowFill"}}), "conditional format"),
+    (("home.conditionalFormat", {"range": "C2:C5", "rule": {"type": "top10", "rank": 1, "preset": "greenFill"}}), "conditional format"),
+    (("home.conditionalFormat", {"range": "C2:C5", "rule": {"type": "colorScale"}}), "conditional format"),
+    (("home.conditionalFormat", {"range": "C2:C5", "rule": {"type": "dataBar"}}), "conditional format"),
     ("make the header italic and make it red", "italic"), ("undo all of that", "took"), (("home.deleteSheet", {"sheet": "Budget"}), "deleted"),
 ]
 

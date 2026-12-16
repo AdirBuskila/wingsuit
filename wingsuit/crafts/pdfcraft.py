@@ -7,6 +7,7 @@ Signing, passwords and redaction are not here on purpose.
 """
 from __future__ import annotations
 
+import ctypes
 import json
 import queue
 import re
@@ -258,8 +259,28 @@ class PDFCraft(Launched):
     def on_open(self) -> None:
         self._told = ""
 
+    def _picture(self) -> dict:
+        """Its window only draws when something changes, and a picture waits for the next frame: ask for one until it comes."""
+        link = self._channel()
+        last = 0.0
+
+        def nudge() -> None:
+            nonlocal last
+            self.alive()
+            if time.monotonic() - last > 0.2:
+                last = time.monotonic()
+                for w in control.windows():
+                    if w["exe"] == EXE:
+                        ctypes.windll.user32.RedrawWindow(ctypes.c_void_p(w["hwnd"]), None, None, 0x1)  # RDW_INVALIDATE
+        try:
+            return link.call("ui.screenshot", {}, nudge, limit=8)
+        except Refused as e:
+            raise Refused(self.plainly(str(e))) from None
+
     def _call(self, method: str, params: dict | None = None):
-        return super()._call(method, {} if method == "ui.screenshot" else params)  # this one takes no "focus"
+        if method == "ui.screenshot":
+            return self._picture()
+        return super()._call(method, params)
 
     def find(self, word: str) -> str:
         return "Every command and its parameters are in this tool's description"

@@ -78,6 +78,16 @@ Simple commands work right away, offline, with no account. For everything else, 
 - "Solve this Sudoku." It reads the board, solves it and fills it in on your PC, with no AI call when the whole board is in view.
 - "From now on, every time I snap my fingers, hit send."
 
+### Teach it your own commands
+
+Tell it once, in your own words, and it remembers, also after a restart:
+
+- "When I say good morning, open Gmail, open Spotify and set the volume to 40." From then on, "good morning" does all three.
+- "When I say wrap it up, write a summary of this page."
+- "What are my commands?" · "Forget good morning."
+
+If every part is an instant command, so is yours, with no AI. Otherwise it goes to Claude, and Wingsuit tells you so when you teach it. Anything that normally asks first still asks. Names need two words or more, and they can't replace a command that already exists. They're stored in `%USERPROFILE%\.wingsuit\commands.json`, as plain text, so don't teach it a password.
+
 ## Edit photos by voice, with ArtCraft
 
 [PhotoCraft](https://github.com/storytold/photocraft) is the free, open-source photo editor from the ArtCraft suite. Wingsuit drives it through PhotoCraft's own commands, so nothing gets clicked and you watch the edits happen in your open picture.

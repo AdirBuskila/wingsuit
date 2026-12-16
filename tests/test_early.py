@@ -6,7 +6,7 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from wingsuit import control, core, early, reflex
+from wingsuit import control, core, early, reflex, routines
 from wingsuit.actions import Result, Stopped
 from wingsuit.brain import Reply
 from wingsuit.screen import Snapshot
@@ -111,7 +111,7 @@ class Hands:
 
 
 @pytest.fixture
-def pilot(apps, monkeypatch):
+def pilot(apps, monkeypatch, tmp_path):
     monkeypatch.setattr(control, "foreground", lambda: 0)
     p = core.Pilot.__new__(core.Pilot)
     p.cfg, p.apps, p.hands, p.asked, p.shown = {"keep_log": False, "early": True}, apps, Hands(), [], []
@@ -120,6 +120,7 @@ def pilot(apps, monkeypatch):
     p.live, p.rule, p.last, p._snap, p._parting, p.sentence, p._asked = False, "", {}, None, False, early.Sentence(), ("", -1e9)
     p._screen = lambda: Snapshot(5, "Chrome", "chrome")
     p._spend = lambda d: None
+    p.routines = routines.Routines(tmp_path / "commands.json")
     p.replies = []
 
     def ask(text, snap, live=False, done=""):
@@ -256,3 +257,17 @@ def test_claude_is_told_not_to_repeat_it(monkeypatch):
     b = brain(FakeClaude(msg(text("Playing."))))
     b.ask("open Chrome and play jazz", SNAP, False, "opened google chrome")
     assert "Already done while they were still speaking: opened google chrome. Do not do that again" in str(b.client.sent[0])
+
+
+def test_a_taught_command_runs_without_claude(pilot):
+    speak(pilot, "When I say good morning, open Chrome and open Spotify.", wait=False)
+    assert pilot.hands.ran == [] and pilot.shown[-1][1].startswith("Learned")
+    assert speak(pilot, "Good morning.")["routine"] == "good morning"
+    assert pilot.hands.ran == [[CHROME, {"do": "open", "app": "spotify"}]] and not pilot.asked
+
+
+def test_a_taught_request_for_claude_is_never_taken_for_talk(pilot):
+    pilot.live = True
+    speak(pilot, "When I say wrap it up, write a summary of this page", wait=False)
+    speak(pilot, "Wrap it up")
+    assert pilot.asked == [("write a summary of this page", False, "")]

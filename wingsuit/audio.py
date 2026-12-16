@@ -45,6 +45,8 @@ def more_to_come(text: str) -> float:
     """Seconds to wait after a pause. Short commands run at once; a long sentence, or one that
     stops halfway, is often followed by another that belongs to it."""
     words = re.findall(r"[a-z']+", text.lower())
+    if re.match(r"(?:from now on )?(?:when|whenever|every ?time|each time|if) i (?:say|snap)\b", " ".join(words)):
+        return 0.9  # "When I say good morning," and then what to do
     return 0.65 if len(words) >= 10 or (len(words) > 2 and words[-1] in _DANGLING) else 0.0
 
 

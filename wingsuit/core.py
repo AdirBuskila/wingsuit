@@ -12,7 +12,7 @@ from typing import Callable
 
 from rapidfuzz import fuzz
 
-from . import control, early, obsidian, reflex
+from . import control, early, obsidian, reflex, routines
 from .actions import Hands, Stopped
 from .brain import Brain
 from .crafts import photocraft
@@ -40,6 +40,7 @@ NAMED = re.compile(r"reply(?: all)?|forward|share", re.I)
 PACE = {"faster": 1.8, "go faster": 1.8, "speed up": 1.8, "even faster": 1.8, "can you go faster": 1.8, "go even faster": 1.8,
         "slower": 0.55, "go slower": 0.55, "slow down": 0.55, "a bit slower": 0.55, "a little slower": 0.55}
 LIVE_END = {"stop listening", "that's all", "that is all", "go to sleep", "we're done", "goodbye"}
+TAKEN = {w for words in (reflex.STOP, reflex.YES, reflex.NO, LIVE_END, PACE) for w in words}  # can't be given another meaning
 WAKE = re.compile(r"^\W*(?:(?:hey|ok|okay|hi)\W+)?(?:wing\s?suits?|wing\s?soot|computer)\b\W*", re.I)
 
 
@@ -72,6 +73,7 @@ class Pilot:
         reflex.notes = self.hands.notes
         self.live = False  # every sentence is for us, no key and no wake word
         self.on_live: Callable[[bool], None] = lambda on: None
+        self.routines = routines.Routines(ROOT / "commands.json")  # the user's own commands
         self.rule = ""  # what a finger snap does; forgotten when the app closes
         self.brain = Brain(self.hands, cfg["model"], cfg["effort"])
         self.busy = threading.Event()
@@ -241,6 +243,10 @@ class Pilot:
             self.stop()
             self.ui("done", "Stopped", 1.2)
             return
+        if lesson := self.routines.handle(text, self.apps, TAKEN):
+            return self._learned(*lesson)
+        if name := self.routines.match(text):
+            text, info, sentence = self.routines.all[name], {**(info or {}), "routine": name}, early.Sentence()
         job = (text, {**(info or {}), **({"sentence": sentence} if sentence.started else {})}, time.perf_counter())
         if self.occupied:
             if self.last.get("path") == "claude":  # keep going, with the correction
@@ -250,6 +256,12 @@ class Pilot:
             self.hands.nudge.set()
             self.stop()  # a new request replaces the one in progress
         self._jobs.put(job)
+
+    def _learned(self, state: str, text: str, card: str) -> None:
+        self.ui(state, text, 6)
+        if card:
+            self.hands.card("Your commands", card)
+        self.speak(text.split(". ")[0])
 
     def snapped(self) -> None:
         """A finger snap was heard."""
@@ -375,7 +387,7 @@ class Pilot:
                 return
             snap = self.eyes.snapshot()  # no board found: Claude can scroll to it or start the game
         self.last["path"] = "claude"
-        live = self.live and not info.get("held")  # words said while holding the key are always meant for us
+        live = self.live and not info.get("held") and not info.get("routine")  # these are always meant for us
         self.ui("thinking", text)
         # Asking for a reply approves opening one. Sending it is a separate question.
         before, when = self._asked

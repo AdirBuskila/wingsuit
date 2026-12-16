@@ -143,7 +143,7 @@ class FakeFilmCraft:
         for t in s["v"] + s["a"]:
             for i in t["items"]:
                 i["endFrame"] = i["startFrame"] + i["durationFrames"]
-        return {"id": 1, "name": "Holiday", "durationFrames": self.length, "playhead": tick(self.playhead), "in": s["in"] and tick(s["in"]),
+        return {"id": 1, "name": "Holiday", "durationFrames": self.length, "playhead": tick(self.playhead) if self.playhead else None, "in": s["in"] and tick(s["in"]),
                 "out": s["out"] and tick(s["out"]), "video": s["v"], "audio": s["a"], "selection": self.selection,
                 "settings": {"width": self.size[0], "height": self.size[1], "frame_rate": {"num": self.num, "den": self.den}, "drop_frame": self.drop}}
 
@@ -445,6 +445,7 @@ def test_ten_minutes_in_drop_frame(app, hands):
     ("export it", [("export", {})]), ("export the video as an MP4 to my desktop", [("export", {"place": "desktop"})]),
     ("export it in 720p", [("export", {"height": 720})]), ("render the video in 4k", [("export", {"height": 2160})]),
     ("export it as Holiday Cut", [("export", {"name": "Holiday Cut"})]),
+    ("export it as Holiday Cut in 720p to my desktop", [("export", {"place": "desktop", "height": 720, "name": "Holiday Cut"})]),
     ("how is the export going", [("export_status", {})]), ("is the export done", [("export_status", {})]), ("stop the export", [("stop_export", {})]),
     ("cut from 5 seconds to a minute and ten", [("cut", {"from": 5, "to": 70})]), ("remove from 50 to 1 minute 10", [("cut", {"from": 50, "to": 70})]),
     ("cut out from ten seconds before the end to the end", [("cut", {"from": "end-10", "to": "end"})]),
@@ -773,6 +774,23 @@ def test_a_failed_export_is_said_so(app, hands):
     say(hands, "export it")
     app.finish(error="disk full")
     assert "disk full" in say(hands, "how is the export going").done[0]
+
+
+def test_captions_are_in_the_exported_picture(app, hands):
+    """FilmCraft leaves them out unless it is told to."""
+    say(hands, "export it")
+    assert app.exports[0]["burnCaptions"] is True
+
+
+def test_an_export_with_missing_footage_is_not_called_ready(app, hands):
+    say(hands, "export it")
+    app.jobs[0]["offlineMedia"] = [{"name": "boat.mp4"}]
+    app.finish()
+    for _ in range(60):
+        if hands.news:
+            break
+        time.sleep(0.05)
+    assert not hands.news[0][0] and "missing" in hands.news[0][1]
 
 
 def test_editing_goes_on_during_an_export(app, hands):

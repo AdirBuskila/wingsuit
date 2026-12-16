@@ -367,6 +367,13 @@ def _exporting(t: str) -> list[dict] | None:
     if not m:
         return None
     rest, out = m[1] or "", {}
+    # What comes after the name is not part of it: "as Holiday in 720p to my desktop".
+    ends = [(rf"(.* (?:as|called|named|and call it) .+?) (?:to|on|in|into) (?:my |the )?({'|'.join(PLACES)})(?: folder)?", "place", str),
+            (rf"(.* (?:as|called|named|and call it) .+?) (?:in|at) ({'|'.join(_SIZES)}) ?p?", "height", _SIZES.get)]
+    for _ in ends:
+        for pattern, key, value in ends:
+            if key not in out and (p := re.fullmatch(pattern, rest, re.I)):
+                rest, out[key] = p[1], value(p[2].lower())
     while rest:
         low = rest.lower()
         if p := re.match(r" (?:as|to|in|into)(?: an?)? (?:mp ?4|m p 4|video)(?: file| video)?(?= |$)", low):
@@ -456,14 +463,14 @@ class Film:
         self.base = math.ceil(self.num / self.den)  # frames that the timecode counts per second
         self.skip = self.base // 15 if s.get("drop_frame") and self.den == 1001 and self.base % 30 == 0 else 0
         self.size = s["width"], s["height"]
-        self.name, self.length, self.at = raw.get("name") or "", raw["durationFrames"], self.of_ticks(raw["playhead"])
+        self.name, self.length, self.at = raw.get("name") or "", raw["durationFrames"], self.of_ticks(raw.get("playhead") or 0)  # null until it is moved
         self.marks = [None if raw.get(k) is None else self.of_ticks(raw[k]) for k in ("in", "out")]
         self.video, self.audio, self.selected = raw["video"], raw["audio"], raw.get("selection") or []
         for kind, tracks in (("video", self.video), ("audio", self.audio)):
             for t in tracks:
                 t["items"].sort(key=lambda i: i["startFrame"])
                 for i in t["items"]:
-                    i.update(track=t, kind=kind, a=i["startFrame"], b=i["startFrame"] + i["durationFrames"],
+                    i.update(track=t, kind=kind, a=i["startFrame"], b=i["endFrame"],
                              title=any(str(e.get("effect")).startswith("graphic") for e in i.get("effects") or []))
         self.items = [i for t in self.video + self.audio for i in t["items"]]
         # The story is the picture track with the most footage. Titles and cutaways lie above it.
@@ -1026,16 +1033,16 @@ class FilmCraft(Launched):
             raise CraftError('color must be like "#ffffff"')
         w, h = film.size
         size = min(w, h) * 0.11
-        while True:  # about 0.58 of its size is how wide a letter gets
-            lines = textwrap.wrap(words, max(1, int(w * 0.86 / (size * 0.58))), break_long_words=False)
-            if (len(lines) <= 3 and max(map(len, lines)) * size * 0.58 <= w * 0.86) or size < 12:
+        while True:  # about 0.62 of its size is how wide a letter gets
+            lines = textwrap.wrap(words, max(1, int(w * 0.86 / (size * 0.62))), break_long_words=False)
+            if (len(lines) <= 3 and max(map(len, lines)) * size * 0.62 <= w * 0.86) or size < 12:
                 break
             size *= 0.94
         y = {"top": h * 0.08 + size, "center": h / 2, "bottom": h * 0.9 - size * 1.2 * (len(lines) - 1)}[place]
         out = self._edit("graphics.newText", {"text": "\n".join(lines), "newClip": True, "frame": at, "seconds": film.seconds(frames),
                                               "size": round(size), "position": [round(w / 2), round(y)]})
         clip = out["clip"]
-        self._edit("graphics.set", {"clip": clip, "props": {"align": "center", "shadow": True, **({"fill_color": color} if color else {})}})
+        self._edit("graphics.set", {"clip": clip, "props": {"align": "center", "font_style": "Bold", "shadow": True, **({"fill_color": color} if color else {})}})
         self._edit("graphics.alignFrame.hcenter", {"clip": clip})
         if place == "center":
             self._edit("graphics.alignFrame.vcenter", {"clip": clip})
@@ -1090,7 +1097,7 @@ class FilmCraft(Launched):
         where = home.parent if beside else folder(place or "desktop")
         path = self._free(where, _file_name(params.get("name") or info.get("name") or film.name))
         spot = "next to the project" if beside else f"on your {place or 'desktop'}" if (place or "desktop") == "desktop" else f"in your {place}"
-        job = self._engine("file.exportMedia", {"path": str(path), "format": "h264", "range": "entire", **size})["job"]
+        job = self._engine("file.exportMedia", {"path": str(path), "format": "h264", "range": "entire", "burnCaptions": True, **size})["job"]
         self._exports[job] = path, spot
         time.sleep(0.3)  # what can't work usually fails at once
         row = next((r for r in self._jobs() if r["id"] == job), None)
@@ -1117,6 +1124,8 @@ class FilmCraft(Launched):
         name = path.name if path else re.sub(r"(?i)^export\w* ", "", str(row.get("label")))
         if error := (row.get("result") or {}).get("error"):
             return False, f"the export of {name} was stopped" if error == "cancelled" else f"The export of {name} failed: {str(error)[:200]}"
+        if row.get("offlineMedia"):
+            return False, f"{name} is written, but footage is missing in it, because {NAME} can't find some files"
         return True, f"{name} is ready" + (f", {spot}" if spot else "")
 
     def _watch(self, job: int) -> None:

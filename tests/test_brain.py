@@ -242,8 +242,8 @@ def test_without_a_vault_there_is_no_note_tool(monkeypatch):
 def test_notes_and_photos_work_side_by_side(note_brain, monkeypatch):
     from wingsuit.crafts import photocraft
     b = note_brain(FakeClaude(msg(tool(1, name="note", op="create", title="T", text="x", finish=True, say="Done."))), Result(done=["made T"]))
-    monkeypatch.setattr(photocraft, "ready", lambda: True)
-    b.hands.photo = NS(describe=lambda: "cat.png, 800 x 600")
+    monkeypatch.setattr(photocraft.PhotoCraft, "ready", lambda: True)
+    b.hands.crafts = {"photocraft": NS(describe=lambda: "cat.png, 800 x 600")}
     assert b.ask("make a note about this picture", SNAP).text == "Done."
     assert [t["name"] for t in b._request([], 10)["tools"]] == ["act", "look", "note", "photo"]
     assert "cat.png" in str(b.client.sent[0]) and len(b._tools) == 3  # the list itself never grows

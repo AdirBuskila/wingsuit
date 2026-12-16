@@ -8,7 +8,7 @@ import re
 from dataclasses import dataclass
 
 from . import obsidian
-from .crafts import photocraft
+from . import crafts
 from .screen import Element, Snapshot
 
 ALLOW, CONFIRM, BLOCK = "allow", "confirm", "block"
@@ -53,7 +53,10 @@ def check(step: dict, snap: Snapshot, target: Element | None) -> Verdict:
     do, exe = step.get("do"), snap.exe
     if do == "craft":
         params = step.get("params")
-        return Verdict(*photocraft.judge(str(step.get("command") or ""), params if isinstance(params, dict) else {}))
+        app = crafts.APPS.get(step.get("app"))
+        if not app:
+            return Verdict(BLOCK, "I don't know that app")
+        return Verdict(*app.judge(str(step.get("command") or ""), params if isinstance(params, dict) else {}))
     if do == "note":
         return Verdict(*obsidian.judge(step))
     if exe in WALLETS and do in ("click", "double_click", "right_click", "drag", "type", "key"):
@@ -69,7 +72,7 @@ def check(step: dict, snap: Snapshot, target: Element | None) -> Verdict:
             return Verdict(CONFIRM, f"Click at {step.get('x')}, {step.get('y')}, where I can't read the control")
         if target.kind in ("edit", "document", "text", "combo"):
             return OK
-        if exe == photocraft.EXE and _SAVE.match(target.name):
+        if exe in crafts.APPS and _SAVE.match(target.name):
             return Verdict(CONFIRM, _SAVE_MSG)
         # Long names are usually content (an email subject, a video title), not a command.
         if len(target.name) <= 60 and _RISKY.search(target.name):
@@ -96,7 +99,7 @@ def check(step: dict, snap: Snapshot, target: Element | None) -> Verdict:
             return Verdict(CONFIRM, "Delete the selected item")
         if last == "space" and focused and focused.kind == "button" and _RISKY.search(focused.name):
             return Verdict(CONFIRM, f"Press “{focused.name}”")
-        if exe == photocraft.EXE and last == "s" and "ctrl" in keys and "shift" not in keys:
+        if exe in crafts.APPS and last == "s" and "ctrl" in keys and "shift" not in keys:
             return Verdict(CONFIRM, _SAVE_MSG)
         if last == "r" and ("win" in keys or "windows" in keys):
             return Verdict(CONFIRM, "Open the Run box")

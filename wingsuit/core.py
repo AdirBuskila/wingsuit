@@ -15,7 +15,7 @@ from rapidfuzz import fuzz
 from . import control, early, obsidian, reflex, routines
 from .actions import Hands, Stopped
 from .brain import Brain
-from .crafts import photocraft
+from . import crafts
 from .screen import Eyes, Snapshot
 
 ROOT = Path(os.environ.get("WINGSUIT_HOME") or Path.home() / ".wingsuit")  # short path: many libraries break past 260 characters
@@ -330,7 +330,8 @@ class Pilot:
         self.last = {"text": text, **info, **({"early": done} if done else {})}
         self.hands.abort.clear()
         self.hands.typed = False
-        self.hands.photo.begin()
+        for app in self.hands.crafts.values():
+            app.begin()
         self.busy.set()
         # Most reflexes do not need the screen; only wait for it when a click might use it.
         if done:
@@ -342,7 +343,7 @@ class Pilot:
                 self.ui("done", _sentence(done), 1.3)
                 return self._log()
         r = reflex.parse(rest, self.apps, exe=control.exe_of(control.foreground()))
-        if r and r.steps and r.steps[0]["do"] == "craft" and not photocraft.ready():
+        if r and r.steps and r.steps[0]["do"] == "craft" and not crafts.APPS[r.steps[0]["app"]].ready():
             r = reflex.parse(rest, self.apps) or r  # "undo" works as a key in any app
         snap = None
         if r is None:

@@ -14,7 +14,7 @@ from PIL import Image
 
 from tests.test_brain import SNAP, FakeClaude, brain, msg, text, tool
 from wingsuit import actions, reflex, safety
-from wingsuit.crafts import channel, photocraft
+from wingsuit.crafts import base, channel, photocraft
 from wingsuit.crafts.channel import CraftError
 from wingsuit.screen import Snapshot
 
@@ -161,10 +161,10 @@ def app(tmp_path, monkeypatch):
         {"version": 1, "pid": 42, "port": fake.port, "tokenFile": str(tmp_path / "token"), "app": "test"}))
     (tmp_path / "config.toml").write_text(f"[integrations]\nconnectAgents = true\nwriteRoot = '{fake.out}'\nreadRoot = '{fake.out}'\n")
     fake.settings, fake.pid = tmp_path, 42
-    monkeypatch.setattr(photocraft, "_where", lambda: (tmp_path, fake.pid))
+    monkeypatch.setattr(photocraft.PhotoCraft, "where", classmethod(lambda cls: (tmp_path, fake.pid)))
     monkeypatch.setattr(photocraft, "folder", lambda name: tmp_path / name)
-    monkeypatch.setattr(photocraft, "launcher_decides", lambda: False)
-    monkeypatch.setattr(photocraft, "installed", lambda: True)
+    monkeypatch.setattr(base, "launcher_decides", lambda: False)
+    monkeypatch.setattr(photocraft.PhotoCraft, "installed", classmethod(lambda cls: True))
     (tmp_path / "desktop").mkdir()
     yield fake
     fake.server.shutdown()
@@ -181,12 +181,12 @@ def hands(app, monkeypatch):
 
 
 def say(hands, words):
-    hands.photo.begin()
+    hands.crafts["photocraft"].begin()
     return hands.run(reflex.parse(words, exe="photocraft").steps, PHOTO)
 
 
 def craft(command, **params):
-    return {"do": "craft", "command": command, "params": params}
+    return {"do": "craft", "app": "photocraft", "command": command, "params": params}
 
 
 # ------------------------------------------------------------------- brakes
@@ -212,7 +212,7 @@ def test_a_refused_command_never_reaches_photocraft(app, hands):
     res = hands.run([craft("file.closeAll")], PHOTO)
     assert not res.ok and "reviewed" in res.error and app.ran == []
     with pytest.raises(CraftError):
-        hands.photo.run("file.closeAll", {})
+        hands.crafts["photocraft"].run("file.closeAll", {})
     res = hands.run([craft("layer.delete", layer=1)], PHOTO)
     assert hands.asked == ["Delete a layer"] and not res.ok and app.ran == []
 
@@ -302,7 +302,7 @@ def test_a_cover_keeps_title_and_subject_apart(app, hands, w, h):
         assert p["x"] > 0 and p["y"] - p["size"] / 2 > 0
         assert right <= x if w > h * 1.2 else bottom <= y and right < w
     steps_made = len(app.states) - 1
-    hands.photo.begin()
+    hands.crafts["photocraft"].begin()
     assert hands.run([craft("undo_all")], PHOTO).done == [f"took back {steps_made} steps"] and app.size == (1600, 1000)
 
 
@@ -316,7 +316,7 @@ def note(folder, paper, ink):
 
 @pytest.mark.parametrize("paper, ink", [("#1e1e1e", "#dadada"), ("#ffffff", "#222222")])
 def test_a_screenshot_becomes_a_layer_without_its_paper(app, hands, tmp_path, paper, ink):
-    hands.photo.shot = note(tmp_path, paper, ink)
+    hands.crafts["photocraft"].shot = note(tmp_path, paper, ink)
     res = hands.run([craft("place", box=[900, 80, 600, 300], ink="#ffffff")], PHOTO)
     assert res.ok, res.error
     assert "its writing in #ffffff" in res.done[0]  # Claude can't tell a thin white line from a gray one
@@ -327,17 +327,17 @@ def test_a_screenshot_becomes_a_layer_without_its_paper(app, hands, tmp_path, pa
 
 
 def test_claude_hears_that_a_screenshot_is_waiting(app, hands, tmp_path):
-    assert "screenshot" not in hands.photo.describe()
-    hands.photo.shot, hands.photo.shot_of = note(tmp_path, "white", "black"), "part of “Notes”"
-    assert "don't take it again: part of “Notes”" in hands.photo.describe()
+    assert "screenshot" not in hands.crafts["photocraft"].describe()
+    hands.crafts["photocraft"].shot, hands.crafts["photocraft"].shot_of = note(tmp_path, "white", "black"), "part of “Notes”"
+    assert "don't take it again: part of “Notes”" in hands.crafts["photocraft"].describe()
 
 
 def test_placing_tidies_up_after_a_failure_and_needs_a_screenshot(app, hands, tmp_path):
     assert "no screenshot" in hands.run([craft("place")], PHOTO).error and app.ran == []
-    hands.photo.shot, app.refuse_copy = note(tmp_path, "white", "black"), True
+    hands.crafts["photocraft"].shot, app.refuse_copy = note(tmp_path, "white", "black"), True
     assert not hands.run([craft("place")], PHOTO).ok
     assert (app.second, app.front) == (None, 0) and not list(app.out.iterdir())
-    Image.new("RGB", (50, 50), "white").save(hands.photo.shot)
+    Image.new("RGB", (50, 50), "white").save(hands.crafts["photocraft"].shot)
     assert "any writing" in hands.run([craft("place", ink="#ffffff")], PHOTO).error
 
 
@@ -354,11 +354,11 @@ def test_what_the_user_hears_when_it_cannot_work(app, hands, monkeypatch):
     app.modal, app.docs = False, False
     assert "Open a photo" in say(hands, "flip it").error
     app.pid = 43  # a connection file left behind by another window
-    assert "Connect PhotoCraft" in say(hands, "flip it").error and not photocraft.ready()
+    assert "Connect PhotoCraft" in say(hands, "flip it").error and not photocraft.PhotoCraft.ready()
     app.pid = 0
     assert "Open a photo" in say(hands, "flip it").error
     (app.settings / "config.toml").unlink()
-    monkeypatch.setattr(photocraft, "installed", lambda: False)
+    monkeypatch.setattr(photocraft.PhotoCraft, "installed", classmethod(lambda cls: False))
     assert "isn't installed" in say(hands, "flip it").error
 
 
@@ -406,7 +406,7 @@ def test_connecting_leaves_odd_settings_alone(tmp_path):
 
 def test_connecting_needs_photocraft_closed(app):
     with pytest.raises(CraftError, match="Close PhotoCraft"):
-        photocraft.connect(True)
+        photocraft.PhotoCraft.connect(True)
 
 
 # ------------------------------------------------------------------- Claude

@@ -15,7 +15,7 @@ from PySide6.QtWidgets import QApplication, QInputDialog, QLineEdit, QMenu, QMes
 
 from . import control
 from .brain import save_key
-from .crafts import photocraft
+from . import crafts
 from .crafts.channel import CraftError
 from .core import MODELS, Pilot, _explain, load_config, save_config
 from .control import TALK_KEY
@@ -108,15 +108,15 @@ class App:
         act_type.triggered.connect(self._type_command)
         act_key = QAction("Claude API key…", self.menu)
         act_key.triggered.connect(self._set_key)
-        self.act_photo = QAction("", self.menu)
-        self.act_photo.triggered.connect(self._connect_photo)
+        self.act_crafts = {exe: QAction("", self.menu) for exe in crafts.APPS}
+        for exe, act in self.act_crafts.items():
+            act.triggered.connect(lambda _=False, exe=exe: self._connect_craft(exe))
         self.act_cost = QAction("", self.menu, enabled=False)
         self.menu.aboutToShow.connect(lambda: self.act_cost.setText(f"Claude this month: about ${self.pilot.spent():.2f}"))
-        self.menu.aboutToShow.connect(lambda: self.act_photo.setText(
-            "Disconnect PhotoCraft" if photocraft.connected() else "Connect PhotoCraft…"))
+        self.menu.aboutToShow.connect(self._list_crafts)
         act_quit = QAction("Quit Wingsuit", self.menu)
         act_quit.triggered.connect(self.quit)
-        self.menu.addActions([act_type, self.act_free, act_speak, act_key, self.act_photo, self.act_cost])
+        self.menu.addActions([act_type, self.act_free, act_speak, act_key, *self.act_crafts.values(), self.act_cost])
         self.menu.addSeparator()
         self.menu.addAction(act_quit)
         self.tray = QSystemTrayIcon(_icon())
@@ -203,19 +203,27 @@ class App:
             self.bus.ui.emit("error" if bad else "done", _explain(bad) if bad else "Claude is connected", 6.0, None)
         threading.Thread(target=connect, daemon=True).start()
 
-    def _connect_photo(self) -> None:
-        on = not photocraft.connected()
+    def _list_crafts(self) -> None:
+        """Offer only the Craft apps this PC has."""
+        for exe, act in self.act_crafts.items():
+            app = crafts.APPS[exe]
+            act.setVisible(app.present())
+            act.setText(f"Disconnect {app.NAME}" if app.connected() else f"Connect {app.NAME}…")
+
+    def _connect_craft(self, exe: str) -> None:
+        app = crafts.APPS[exe]
+        on = not app.connected()
         if on:
-            box = QMessageBox(QMessageBox.Question, "Wingsuit", "Let Wingsuit edit photos in PhotoCraft?", QMessageBox.Yes | QMessageBox.No,
+            box = QMessageBox(QMessageBox.Question, "Wingsuit", app.INVITE, QMessageBox.Yes | QMessageBox.No,
                               flags=Qt.WindowStaysOnTopHint)
             box.setInformativeText(
-                "This changes one setting in PhotoCraft (connectAgents) and keeps a backup of its settings file.\n\n"
-                "While PhotoCraft is open, programs running under your Windows account will then be able to control it. "
+                f"This changes one setting in {app.NAME} (connectAgents) and keeps a backup of its settings file.\n\n"
+                f"While {app.NAME} is open, programs running under your Windows account will then be able to control it. "
                 "You can undo this from the same menu.")
             if box.exec() != QMessageBox.Yes:
                 return
         try:
-            self.pill.set("done", photocraft.connect(on), 6)
+            self.pill.set("done", app.connect(on), 6)
         except CraftError as e:
             self.pill.set("error", str(e), 7)
 

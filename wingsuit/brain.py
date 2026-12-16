@@ -16,7 +16,7 @@ from typing import Any, Callable
 
 from . import capture, obsidian
 from .actions import STEPS, Hands, Stopped
-from .crafts import photocraft
+from . import crafts
 from .crafts.channel import CraftError
 from .screen import Eyes, Snapshot, screenshot, window_rect
 
@@ -190,7 +190,7 @@ class Brain:
         self._think = False
         self.connected = threading.Event()  # cleared while start() is running
         self.connected.set()
-        self._photo = False  # PhotoCraft has been open in this conversation, so its tool is there
+        self._crafts: list[str] = []  # Craft apps that were open in this conversation, so their tools are there
         self._tools = TOOLS
         self._slips = 0  # notes that failed their check during this request
         if obsidian.available() and (notes := getattr(hands, "notes", None)):
@@ -234,7 +234,7 @@ class Brain:
     def _request(self, messages: list[dict], max_tokens: int) -> dict:
         think = self._think and max_tokens > 1
         return dict(model=self.model, max_tokens=max_tokens * 6 if think else max_tokens, system=SYSTEM,
-                    tools=self._tools + [photocraft.TOOL] if self._photo else self._tools,
+                    tools=self._tools + [crafts.APPS[exe].TOOL for exe in self._crafts],
                     messages=messages, cache_control={"type": "ephemeral"},
                     output_config={"effort": "medium" if think else self.effort},
                     **({"thinking": {"type": "disabled"}} if "haiku" in self.model and not think else {}))
@@ -315,12 +315,12 @@ class Brain:
             said += (f"\nAlready done while they were still speaking: {done}. Do not do that again. Do the rest, "
                      "and if they changed their mind, only what they want now.")
         if self._context > self.RECYCLE_TOKENS:
-            self._messages, self._results, self._context, self._photo = [], {}, 0, False
+            self._messages, self._results, self._context, self._crafts = [], {}, 0, []
             said = "Earlier requests, for context: " + "; ".join(self._recap[-5:]) + "\n\n" + said
         self._recap.append(text[-200:])
         recent = " ".join([*self._recap[-3:], snap.title])  # "finish it" goes on from "solve this"
         self._think = bool(_PUZZLE.search(recent)) and not _SUDOKU.search(recent)
-        picture = await asyncio.to_thread(self._picture)
+        picture = await asyncio.to_thread(self._open_crafts)
         content = self._owed() + [{"type": "text", "text": f"{said}\n\n{_screen(snap)}{picture}"}]
         self._messages.append({"role": "user", "content": content})
         try:
@@ -369,46 +369,54 @@ class Brain:
 
     # --------------------------------------------------------------- tools
 
-    def _picture(self) -> str:
-        """What is open in PhotoCraft, when it is open and lets us in."""
-        if not photocraft.ready():
-            why = photocraft.shut_out()
-            return f"\n\n<photocraft>\n{why}\n</photocraft>" if why else ""
-        self._photo = True
-        try:
-            return f"\n\n<photocraft>\n{self.hands.photo.describe()}\n</photocraft>"
-        except CraftError as e:
-            return f"\n\n<photocraft>\n{e}\n</photocraft>"
+    def _open_crafts(self, only: str = "") -> str:
+        """What is open in each Craft app that is open and lets us in."""
+        out = ""
+        for exe, app in crafts.APPS.items():
+            if only and exe != only:
+                continue
+            if app.ready():
+                if exe not in self._crafts:
+                    self._crafts.append(exe)
+                try:
+                    said = self.hands.crafts[exe].describe()
+                except CraftError as e:
+                    said = str(e)
+            else:
+                said = app.shut_out()
+            out += f"\n\n<{exe}>\n{said}\n</{exe}>" if said else ""
+        return out
 
-    async def _edit(self, args: dict, reply: Reply) -> tuple[Any, bool, bool]:
-        """The photo tool."""
+    async def _edit(self, exe: str, args: dict, reply: Reply) -> tuple[Any, bool, bool]:
+        """The tool of one Craft app."""
+        app = self.hands.crafts[exe]
         find, commands = args.get("find"), args.get("commands") or []
         if not isinstance(commands, list) or not all(isinstance(c, dict) for c in commands) or not (find or commands):
             return "Use commands as a list of objects, or find.", False, True
         out = []
         if find:
             try:
-                out.append(await asyncio.to_thread(self.hands.photo.find, str(find)))
+                out.append(await asyncio.to_thread(app.find, str(find)))
             except CraftError as e:
                 return str(e), False, True
         if not commands:
             return out[0], False, False
-        steps = [{"do": "craft", "command": c.get("command"), "params": c.get("params") or {}} for c in commands]
+        steps = [{"do": "craft", "app": exe, "command": c.get("command"), "params": c.get("params") or {}} for c in commands]
         res = await asyncio.to_thread(self.hands.run, steps, self._snap)
-        judge_it = res.ok and any(s["command"] in photocraft.LOOK_AFTER for s in steps)
+        judge_it = res.ok and any(s["command"] in app.LOOK_AFTER for s in steps)
         if res.ok and args.get("finish") is True and not find and not judge_it:
             reply.text = str(args.get("say") or "").strip()
             return "Finished.", True, False
         out += ["Done: " + "; ".join(res.done)] if res.done else []
         out += ["Problem: " + res.error] if res.error else []
         out += ["Answers:\n" + res.output] if res.output else []
-        said = "\n".join(out) + await asyncio.to_thread(self._picture)
+        said = "\n".join(out) + await asyncio.to_thread(self._open_crafts, exe)
         if judge_it:
             try:
-                data = await asyncio.to_thread(self.hands.photo.preview)
+                data = await asyncio.to_thread(app.preview)
             except (CraftError, OSError):
                 return said, False, False
-            return [{"type": "text", "text": said + "\n\nThe PhotoCraft window now:"},
+            return [{"type": "text", "text": said + f"\n\nThe {app.NAME} window now:"},
                     {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": data}}], False, False
         return said, False, not res.ok
 
@@ -425,8 +433,8 @@ class Brain:
                 return await self._look(args), False, False
             except OSError as e:
                 return f"That did not work: {e}", False, True
-        if name == "photo":
-            return await self._edit(args, reply)
+        if app := crafts.by_tool(name):
+            return await self._edit(app.EXE, args, reply)
         steps = args.get("steps")
         if name != "act" or not isinstance(steps, list) or not all(isinstance(s, dict) for s in steps):
             return "Use act with steps as a list of objects.", False, True

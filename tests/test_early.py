@@ -96,7 +96,7 @@ def test_the_name_of_a_step_does_not_depend_on_what_is_open(apps, monkeypatch):
 class Hands:
     def __init__(self):
         self.abort, self.nudge, self.ran, self.gliding, self.typed = threading.Event(), threading.Event(), [], False, False
-        self.photo, self.slow, self.bad = NS(begin=lambda: None), 0.0, ()
+        self.crafts, self.slow, self.bad = {"x": NS(begin=lambda: None)}, 0.0, ()
 
     def run(self, steps, snap=None):
         self.ran.append(steps)

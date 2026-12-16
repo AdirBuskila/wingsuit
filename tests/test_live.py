@@ -247,9 +247,9 @@ def test_a_photo_edit_brings_the_photo_app_to_the_front(monkeypatch):
     c = actions.control
     monkeypatch.setattr(c, "foreground", lambda: 1)
     monkeypatch.setattr(c, "exe_of", lambda h: front[0])
-    monkeypatch.setattr(c, "windows", lambda: [{"hwnd": 1, "exe": "obsidian"}, {"hwnd": 5, "exe": actions.photocraft.EXE}])
+    monkeypatch.setattr(c, "windows", lambda: [{"hwnd": 1, "exe": "obsidian"}, {"hwnd": 5, "exe": "photocraft"}])
     monkeypatch.setattr(c, "focus", focused.append)
-    actions.Hands._show_photos()
-    front[0] = actions.photocraft.EXE
-    actions.Hands._show_photos()  # already in front, left alone
+    actions.Hands._bring("photocraft")
+    front[0] = "photocraft"
+    actions.Hands._bring("photocraft")  # already in front, left alone
     assert focused == [5]

@@ -1,10 +1,10 @@
 import pytest
 
-from wingsuit.crafts import photocraft
+from wingsuit.crafts import base
 
 
 @pytest.fixture(autouse=True)
-def no_real_photocraft(monkeypatch, tmp_path):
-    """The results must not depend on whether PhotoCraft is open on this PC. test_photocraft.py brings its own."""
-    monkeypatch.setattr(photocraft, "_where", lambda: (tmp_path, 0))
-    monkeypatch.setattr(photocraft, "shut_out", lambda: "")
+def no_real_crafts(monkeypatch, tmp_path):
+    """The results must not depend on which Craft apps are open on this PC. Each app's own test file brings a fake."""
+    monkeypatch.setattr(base.Craft, "where", classmethod(lambda cls: (tmp_path, 0)))
+    monkeypatch.setattr(base.Craft, "shut_out", classmethod(lambda cls: ""))

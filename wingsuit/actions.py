@@ -11,7 +11,8 @@ from typing import Callable
 from urllib.parse import quote_plus, urlparse
 
 from . import capture, control, games, obsidian, safety
-from .crafts import photocraft
+from . import crafts
+from .crafts.base import brief
 from .crafts.channel import CraftError
 from .screen import Element, Eyes, Snapshot, window_rect
 
@@ -52,8 +53,9 @@ class Hands:
         self.drafts: re.Pattern | None = None  # the same, but only until something has been typed
         self.typed = False
         self.snap = Snapshot()
-        self.photo = photocraft.PhotoCraft()
-        self.photo.alive = self._alive
+        self.crafts = {exe: app() for exe, app in crafts.APPS.items()}
+        for app in self.crafts.values():
+            app.alive = self._alive
         self.planned = False  # these steps are Claude's idea, not the user's own words
         self.notes = obsidian.Notes()
         self.notes.card = lambda title, text: self.card(title, text)
@@ -76,8 +78,8 @@ class Hands:
                         step = dict(step, app=str(name))
                     if do not in STEPS and do not in (CRAFT, NOTE):
                         raise StepError(f"unknown action {do!r}")
-                    if self.planned and do in _BY_HAND and control.exe_of(control.foreground()) == photocraft.EXE:
-                        raise StepError(f"{photocraft.NAME} is never clicked or typed into, only edited with the photo tool")
+                    if self.planned and do in _BY_HAND and (app := crafts.APPS.get(control.exe_of(control.foreground()))):
+                        raise StepError(f"{app.NAME} is never clicked or typed into, only edited with the {app.TOOL['name']} tool")
                     res.done.append(getattr(self, f"_do_{do}")(step, res))
                 except (StepError, ValueError, TypeError, control.InputBlocked, OSError, CraftError, obsidian.NoteError) as e:
                     res.ok, res.error = False, f"step {i + 1} ({step.get('do')}) failed: {e}"
@@ -416,8 +418,9 @@ class Hands:
     def _do_capture(self, step, res) -> str:
         part = any(step.get(k) is not None for k in ("id", "to_x"))
         of = ("part of " if part else "all of ") + f"“{control.title_of(control.foreground())[:60]}”"
-        path = self.photo.shot = capture.shot(self._area(step, res))
-        self.photo.shot_of = of
+        path = capture.shot(self._area(step, res))
+        for app in self.crafts.values():
+            app.shot, app.shot_of = path, of
         self.show("Screenshot copied", None)
         return f"screenshot of {of} copied, ready to paste; saved as {path}"
 
@@ -535,28 +538,31 @@ class Hands:
         command, params = str(step.get("command") or ""), step.get("params") or {}
         if not isinstance(params, dict):
             raise StepError("params must be an object")
-        params = {k: int(v) if k in ("layer", "above") and str(v).isdigit() else v for k, v in params.items()}
+        app = self.crafts.get(step.get("app"))
+        if not app:
+            raise StepError(f"unknown app {step.get('app')!r}")
+        params = app.clean(params)
         self._gate(step, None)
         self._alive()
-        self._show_photos()
-        self.show("Exporting" if command == "export" else photocraft.label(command), self._over_picture())
-        said, out = self.photo.run(command, params)
-        if answer := photocraft.brief(out):
+        self._bring(app.EXE)
+        self.show("Exporting" if command == "export" else app.label(command), self._over(app.EXE))
+        said, out = app.run(command, params)
+        if answer := brief(out):
             res.output += f"{command}: {answer}\n"
         return said
 
     @staticmethod
-    def _show_photos() -> None:
-        """Photo edits work from anywhere, but the user wants to see them happen."""
-        if control.exe_of(control.foreground()) != photocraft.EXE:
-            if w := next((w for w in control.windows() if w["exe"] == photocraft.EXE), None):
+    def _bring(exe: str) -> None:
+        """A Craft app's edits work from anywhere, but the user wants to see them happen."""
+        if control.exe_of(control.foreground()) != exe:
+            if w := next((w for w in control.windows() if w["exe"] == exe), None):
                 control.focus(w["hwnd"])
 
     @staticmethod
-    def _over_picture() -> tuple[int, int] | None:
-        """Where the flyer hovers while a Craft app edits: high over the picture, clear of most of it."""
+    def _over(exe: str) -> tuple[int, int] | None:
+        """Where the flyer hovers while a Craft app edits: high over the work, clear of most of it."""
         hwnd = control.foreground()
-        if control.exe_of(hwnd) != photocraft.EXE:
+        if control.exe_of(hwnd) != exe:
             return None
         l, t, r, b = window_rect(hwnd)
         return (l + r) // 2, t + (b - t) // 5

@@ -1,4 +1,4 @@
-<p align="center"><img src="assets/icon.png" width="140" alt="Wingsuit icon: a flyer made of sound wave bars, diving over a sunset"></p>
+<p align="center"><img src="assets/icon.png" width="140" alt="Wingsuit icon: an orange wingsuit flyer climbing over sunlit clouds"></p>
 
 <h1 align="center">Wingsuit</h1>
 

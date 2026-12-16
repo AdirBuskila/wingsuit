@@ -43,7 +43,7 @@ Measured on a laptop (Ryzen 9 5900HX, speech runs on the CPU), from letting go o
 | "Open Calculator" | 418 ms |
 | "Open Notepad" | 669 ms |
 
-In live mode, where you don't hold a key, add about half a second: it has to be sure you've finished talking. Requests that go to Claude took 3 to 4 seconds after the last word in the video above. Longer jobs take longer: one trip through a music site took about half a minute.
+In live mode, where you don't hold a key, add about half a second: it has to be sure you've finished talking. Requests that go to Claude took 3 to 6 seconds after the last word in the demo above. Longer jobs take longer: one trip through a music site took about half a minute.
 
 About 90 ms of each is a deliberate wait, so your last word isn't clipped. These are single runs: `bench/live.py` gets you your own.
 

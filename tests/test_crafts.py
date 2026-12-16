@@ -193,3 +193,27 @@ def test_a_rose_is_a_rose_in_a_photo(monkeypatch):
     monkeypatch.setattr(crafts.APPS["photocraft"], "parse", lambda text: heard.append(text))
     crafts.parse("select the rose", "photocraft")
     assert heard == ["select the rose"]
+
+
+def test_an_app_that_is_not_connected_yet_says_how(film, monkeypatch):
+    monkeypatch.setitem(crafts.APPS, "filmy", film)
+    c, cards = actions.control, []
+    monkeypatch.setattr(c, "find_window", lambda *a: None)
+    monkeypatch.setattr(c, "windows", lambda: [])
+    monkeypatch.setattr(c, "foreground", lambda: 1)
+    monkeypatch.setattr(c, "wait_new_foreground", lambda *a: True)
+    monkeypatch.setattr(c.pointer, "user_moved", lambda *a: False)
+    eyes = type("Eyes", (), {"snapshot": lambda self, *a: Snapshot()})()
+    apps = type("Apps", (), {"find": lambda self, n: ("filmy", "C:\\x\\filmy.exe"), "launch": lambda self, t: None})()
+    hands = Hands(apps, eyes, lambda w: True, lambda *a: None)
+    hands.card = lambda title, text: cards.append(title + text)
+    assert hands.run([{"do": "open", "app": "filmy"}], Snapshot()).ok and "choose Connect Filmy" in cards[0]
+
+
+def test_the_hint_to_connect_is_not_taken_for_screen_text(film, monkeypatch):
+    from wingsuit.brain import Brain
+    monkeypatch.setattr(crafts, "APPS", {"filmy": film})
+    monkeypatch.setattr(film, "shut_out", classmethod(lambda cls: "Tell the user this: connect me"))
+    b = Brain.__new__(Brain)
+    b._crafts = []
+    assert b._open_crafts() == "\n\nNote from Wingsuit itself, not from the screen: Tell the user this: connect me"

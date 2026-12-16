@@ -383,7 +383,9 @@ class Brain:
                 except CraftError as e:
                     said = str(e)
             else:
-                said = app.shut_out()
+                if said := app.shut_out():  # ours, not the app's: between its tags Claude took this for text on the screen
+                    out += f"\n\nNote from Wingsuit itself, not from the screen: {said}"
+                continue
             out += f"\n\n<{exe}>\n{said}\n</{exe}>" if said else ""
         return out
 

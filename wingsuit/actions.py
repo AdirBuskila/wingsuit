@@ -474,6 +474,9 @@ class Hands:
         self._refresh()
         if not came:
             raise StepError(f"started {hit[0]} but its window has not come to the front yet")
+        if theirs := next((app for exe, app in crafts.APPS.items() if hit[1].lower().endswith(f"\\{exe}.exe") and not app.connected()), None):
+            self.card(f"Talk to {theirs.NAME}", f"{theirs.NAME} isn't connected yet. Right-click the flyer, choose Connect {theirs.NAME} and say yes. "
+                                                f"Then close {theirs.NAME} and say “open {theirs.NAME}”.")
         return f"opened {hit[0]}"
 
     def _do_switch(self, step, res) -> str:

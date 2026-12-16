@@ -207,3 +207,34 @@ def test_two_threads_can_start_reading_the_screen_at_once():
             "def go():\n    b.wait()\n    try:\n        Eyes()._uia()\n    except Exception as e:\n        bad.append(e)\n"
             "ts = [threading.Thread(target=go) for _ in range(4)]\n[t.start() for t in ts]\n[t.join() for t in ts]\nsys.exit(len(bad))")
     assert [subprocess.run([sys.executable, "-c", code]).returncode for _ in range(4)] == [0] * 4
+
+
+def test_our_own_clicks_fall_through_the_flyer(monkeypatch):
+    from wingsuit import control
+    styles = {7: 0x80000, 8: 0x80000}
+    monkeypatch.setattr(control, "user32", NS(GetWindowLongW=lambda h, i: styles[h.value], SetWindowLongW=lambda h, i, v: styles.__setitem__(h.value, v)))
+    g = control.Ghost()
+    g.on()
+    assert styles == {7: 0x80000, 8: 0x80000}  # the app has not given its windows yet
+    g.windows, g.HOLD = [7, 8], .1
+    g.on()
+    assert all(s & g.THROUGH for s in styles.values())
+    time.sleep(.06)
+    g.on()  # another click keeps it going
+    time.sleep(.06)
+    assert all(s & g.THROUGH for s in styles.values())
+    time.sleep(.15)
+    assert styles == {7: 0x80000, 8: 0x80000} and not g.active  # the user can click the flyer again
+
+
+def test_a_new_window_left_behind_the_others_is_brought_forward(monkeypatch):
+    from wingsuit import actions
+    open_now, focused = [], []
+    c = actions.control
+    monkeypatch.setattr(c, "foreground", lambda: 1)
+    monkeypatch.setattr(c, "wait_new_foreground", lambda *a: False)
+    monkeypatch.setattr(c, "find_window", lambda *a: open_now[0] if open_now else None)
+    monkeypatch.setattr(c, "focus", lambda hwnd: focused.append(hwnd) or True)
+    apps = NS(find=lambda n: ("notepad", "id"), launch=lambda i: open_now.append({"hwnd": 9, "title": "Untitled - Notepad"}))
+    h = actions.Hands(apps, NS(snapshot=lambda *a: Snapshot()), lambda w: True, lambda *a: None)
+    assert h.run([{"do": "open", "app": "notepad"}], Snapshot()).done == ["opened notepad"] and focused == [9]

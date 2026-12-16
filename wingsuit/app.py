@@ -44,6 +44,7 @@ class App:
         self.cfg = load_config()
         self.bus = Bus()
         self.pill, self.glow, self.card = Pill(), Glow(), Card()
+        control.ghost.windows = [int(w.winId()) for w in (self.pill, self.pill.flyer, self.card)]  # the glow never takes clicks
         control.veil = Veil((self.pill, self.pill.flyer, self.glow, self.card))
         self.last_word = 0.0
         self.pill.hands_free = self.cfg["hands_free"]

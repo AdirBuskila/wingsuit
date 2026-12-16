@@ -457,7 +457,14 @@ class Hands:
         self.show(f"Open {hit[0].title()}", None)
         before = control.foreground()
         self.apps.launch(hit[1])
-        came = control.wait_new_foreground(before, 6.0, self.abort)
+        came = False
+        for seconds in (1.5, 1.5, 3.0):  # Windows sometimes leaves a new window behind the others
+            if came := control.wait_new_foreground(before, seconds, self.abort):
+                break
+            self._alive()
+            w = control.find_window(name, 88)
+            if came := bool(w and control.focus(w["hwnd"])):
+                break
         self._alive()
         self._refresh()
         if not came:

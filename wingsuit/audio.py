@@ -58,7 +58,7 @@ class Ears:
     nothing left to compute.
     """
 
-    PREROLL = 0.35  # kept in memory so the first syllable is not lost
+    PREROLL = 0.5  # kept in memory so the first syllable is not lost; at 0.35 "crop" was heard as "drop"
 
     def __init__(self, rec: Recognizer, vad_model: Path, on_partial: Callable[[str], None],
                  on_final: Callable[[str, dict], None], on_level: Callable[[float], None]) -> None:

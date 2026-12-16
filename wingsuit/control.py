@@ -86,6 +86,8 @@ def _send(items: list[INPUT]) -> None:
     wait_talk_key()
     if not items:
         return
+    if items[0].type == 0:
+        ghost.on()
     arr = (INPUT * len(items))(*items)
     if user32.SendInput(len(items), arr, C.sizeof(INPUT)) != len(items):
         raise InputBlocked("Windows blocked the input (is an administrator window in front?)")
@@ -128,6 +130,45 @@ def parse_keys(combo: str) -> list[int]:
     return out
 
 
+class Ghost:
+    """Lets our own clicks fall through Wingsuit's windows. The flyer points at what is clicked, so it can be
+    right on the spot: it would swallow the click, and take it for the user's own click on the flyer."""
+
+    THROUGH, HOLD = 0x20, 0.25  # WS_EX_TRANSPARENT; seconds after our last move or click
+
+    def __init__(self) -> None:
+        self.windows: list[int] = []  # set by the app
+        self.lock, self.until, self.active = threading.Lock(), 0.0, False
+
+    def on(self) -> None:
+        if not self.windows:
+            return
+        with self.lock:
+            self.until = time.monotonic() + self.HOLD
+            if self.active:
+                return
+            self.active = True
+            self._set(True)
+        threading.Thread(target=self._fade, name="ghost", daemon=True).start()
+
+    def _fade(self) -> None:
+        while True:
+            time.sleep(max(0.0, self.until - time.monotonic()))
+            with self.lock:
+                if time.monotonic() >= self.until:
+                    self._set(False)
+                    self.active = False
+                    return
+
+    def _set(self, through: bool) -> None:
+        for hwnd in self.windows:
+            style = user32.GetWindowLongW(W.HWND(hwnd), -20)
+            user32.SetWindowLongW(W.HWND(hwnd), -20, style | self.THROUGH if through else style & ~self.THROUGH)
+
+
+ghost = Ghost()
+
+
 class Pointer:
     """Remembers where we put the cursor, so any other position means the user moved it."""
 
@@ -137,6 +178,7 @@ class Pointer:
         self.last_injected_esc = 0.0
 
     def place(self, x: int, y: int) -> None:
+        ghost.on()
         with self.lock:
             user32.SetCursorPos(int(x), int(y))
             self.expected = cursor()  # Windows clamps to the screen edge

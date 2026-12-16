@@ -172,3 +172,24 @@ def test_every_app_can_bring_news(monkeypatch, tmp_path):
     monkeypatch.setattr(reflex, "notes", reflex.notes)  # a Pilot replaces it for the whole program
     p = core.Pilot(dict(core.DEFAULTS), lambda *a: None, lambda s: None, lambda: None)
     assert all(app.tell == p._news for app in p.hands.crafts.values())
+
+
+@pytest.mark.parametrize("exe, heard, said", [
+    ("gridcraft", "Export is PDF.", "export as PDF"), ("gridcraft", "show only rose where price is above two hundred", "show only rows where price is above 200"),
+    ("gridcraft", "put C two times D two and F two", "put C2 times D2 in F2"), ("filmcraft", "Blit here.", "split here"),
+    ("filmcraft", "at a title that says summer in Rome.", "add a title that says summer in Rome"),
+    ("pdfcraft", "Rotate page is one to two right.", "rotate pages 1 to 2 right")])
+def test_what_the_speech_model_makes_of_it(exe, heard, said):
+    assert crafts.parse(heard, exe) == crafts.parse(said, exe) != None  # noqa: E711
+
+
+def test_mishearings_are_not_fixed_elsewhere():
+    assert crafts.parse("Export is PDF.", "notepad") is None
+    assert crafts.parse("the split is here to stay", "filmcraft") is None
+
+
+def test_a_rose_is_a_rose_in_a_photo(monkeypatch):
+    heard = []
+    monkeypatch.setattr(crafts.APPS["photocraft"], "parse", lambda text: heard.append(text))
+    crafts.parse("select the rose", "photocraft")
+    assert heard == ["select the rose"]

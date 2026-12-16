@@ -21,7 +21,7 @@ from PIL import Image
 
 from wingsuit import actions, crafts, reflex, safety
 from wingsuit.crafts import pdfcraft
-from wingsuit.crafts.channel import Channel, CraftError
+from wingsuit.crafts.channel import CraftError
 from wingsuit.crafts.pdfcraft import PDFCraft
 from wingsuit.screen import Snapshot
 
@@ -293,11 +293,6 @@ def app(tmp_path, monkeypatch):
         (tmp_path / place).mkdir()
     fake.tmp, fake.processes = tmp_path, []
 
-    def channel(self):
-        if not self._link:
-            self._link, self._pid = Channel(fake.port, TOKEN, self.LABEL), 42
-        return self._link
-
     def start(self):
         root = str(self._folder)
         p = subprocess.Popen([sys.executable, "-I", str(script), "mcp", "--automation-read-root", root, "--automation-write-root", root,
@@ -307,8 +302,8 @@ def app(tmp_path, monkeypatch):
 
     real = pdfcraft.tempfile.mkdtemp
     monkeypatch.setattr(pdfcraft.tempfile, "mkdtemp", lambda prefix: real(prefix=prefix, dir=tmp_path / "staged"))
-    monkeypatch.setattr(PDFCraft, "_channel", channel)
-    monkeypatch.setattr(PDFCraft, "ready", classmethod(lambda cls: True))
+    monkeypatch.setattr(PDFCraft, "where", classmethod(lambda cls: (tmp_path, 42)))
+    monkeypatch.setattr(PDFCraft, "link", classmethod(lambda cls, where, pid: (fake.port, TOKEN, cls.SIGN_IN)))
     monkeypatch.setattr(pdfcraft.Cli, "_start", start)
     monkeypatch.setattr(pdfcraft.control, "path_of", lambda pid: str(tmp_path / "pdfcraft.exe"))
     monkeypatch.setattr(pdfcraft, "folder", lambda name: tmp_path / name)

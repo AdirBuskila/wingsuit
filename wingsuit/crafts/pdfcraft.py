@@ -949,7 +949,8 @@ def _size(n: int) -> str:
 
 def _same(a: object, b: object) -> bool:
     try:
-        return Path(str(a)).resolve() == Path(str(b)).resolve()
+        a, b = (Path(str(p).removeprefix("\\\\?\\")).resolve() for p in (a, b))
+        return a == b
     except OSError:
         return False
 

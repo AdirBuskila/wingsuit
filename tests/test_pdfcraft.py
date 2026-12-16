@@ -435,6 +435,11 @@ def test_saving_over_the_original_needs_a_yes(app, hands):
     assert ask(hands, "save").done == ["saved report.pdf"] and pages_of(app.doc["path"]) != PAGES
 
 
+def test_no_command_hides_a_part_of_the_connection():
+    shared = {name for c in PDFCraft.__mro__[1:-1] for name in vars(c) if name.startswith("_") and not name.startswith("__")}
+    assert shared & set(vars(PDFCraft)) == {"_call"}
+
+
 # --------------------------------------------------------------- the window
 
 def test_looking_around(app, hands):

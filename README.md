@@ -33,7 +33,7 @@ Recorded by Adir, who built it, with a real microphone. The gaps between command
 </table>
 
 <p align="center"><a href="https://github.com/AdirBuskila/wingsuit/releases/latest"><b>Watch the videos with sound</b></a></p>
-<p align="center"><sub>In the photo, video, spreadsheet and PDF clips the flyer is hidden behind the app. These recordings are how that bug was found, and it's fixed.</sub></p>
+<p align="center"><sub>The clips show the flyer's earlier look. In the photo, video, spreadsheet and PDF clips it's hidden behind the app, a bug these recordings helped find. It now stays on top.</sub></p>
 
 ## It plays, too
 
@@ -224,7 +224,7 @@ New notes go in a `Wingsuit` folder. To change that, or to pick a vault, set `"n
 
 ## The flyer
 
-The little flyer at the top of the screen is the whole interface. Its wings move with your voice, and it flies to whatever it's clicking, so you always see what's about to happen. Drag it wherever you like.
+The little flyer at the top of the screen is the whole interface. Your voice travels through its wings as light, and it flies to whatever it's clicking, so you always see what's about to happen. Drag it wherever you like.
 
 - **Hold right Ctrl** to talk, let go to run.
 - **Tap right Ctrl twice, or click the flyer,** for live mode: it keeps listening, and you can change your mind while it works.

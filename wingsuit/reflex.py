@@ -101,7 +101,12 @@ def number(s: str) -> int | None:
 
 
 # Near misses of the speech model. Only commands that are harmless when wrong belong here.
-_SOUNDS_LIKE = {"newt": "mute", "mut": "mute", "newta": "new tab", "newtown": "new tab"}
+_SOUNDS_LIKE = {"newt": "mute", "mut": "mute", "newta": "new tab", "newtown": "new tab", "undue": "undo", "undue that": "undo that"}
+# App names it doesn't know, tried only when nothing is installed under the name as it was heard.
+_NAMES = [(re.compile(a), b) for a, b in (
+    (r"^(?:greed|grid|great) ?(?:crafts?|crash|crush|graft|grand)$", "gridcraft"), (r"^photo ?(?:crafts|crash|graft)$", "photocraft"),
+    (r"^(?:film|phil+m?) ?(?:crafts?|crash|graft)$", "filmcraft"), (r"^p\.? ?d\.? ?f\.? ?(?:crafts?|crash|graft)$", "pdfcraft"),
+    (r"^(?:cloud|clod|claud)(?: code)?$", "claude"))]
 _HARMLESS = ("new tab", "maximize", "minimize", "scroll down", "scroll up", "volume up", "volume down")
 
 
@@ -138,7 +143,7 @@ def _second_hearing(low: str, apps, snap: Snapshot | None) -> Reflex | None:
     if m := re.match(r"^(?:flick|quick|lick) (?:on )?(.+)$", low):
         return _click(m[1], snap)
     if m := re.match(r"^(?:open|opened|launched|hope and|hope in|hoping) (?:up )?(?:the )?(.+)$", low):
-        for name in (m[1], m[1].replace(" ", "")):
+        for name in (m[1], m[1].replace(" ", ""), *(app for heard, app in _NAMES if heard.match(m[1]))):
             if not _VAGUE.search(name) and apps and apps.find(name):
                 return Reflex([{"do": "open", "app": name}])
     return None

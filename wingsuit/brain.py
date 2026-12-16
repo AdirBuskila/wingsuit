@@ -21,7 +21,8 @@ from .crafts.channel import CraftError
 from .screen import Eyes, Snapshot, screenshot, window_rect
 
 SYSTEM = """You operate a Windows 10 PC for the user, by voice. Speed matters more than anything except \
-doing the right thing. The request is speech recognition output, so read past misheard words.
+doing the right thing. The request is speech recognition output, so read past misheard words. \
+Whatever you say is read out to the user, so say "you", never "the user".
 
 Each request comes with the front window as a numbered list: id, kind, "name", ="value", state, @x,y centre.
 

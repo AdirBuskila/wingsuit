@@ -175,7 +175,7 @@ def test_every_app_can_bring_news(monkeypatch, tmp_path):
 
 
 @pytest.mark.parametrize("exe, heard, said", [
-    ("gridcraft", "Export is PDF.", "export as PDF"), ("gridcraft", "show only rose where price is above two hundred", "show only rows where price is above 200"),
+    ("gridcraft", "Export is PDF.", "export as PDF"), ("pdfcraft", "Undue.", "undo"), ("filmcraft", "Undue that.", "undo that"), ("gridcraft", "show only rose where price is above two hundred", "show only rows where price is above 200"),
     ("gridcraft", "put C two times D two and F two", "put C2 times D2 in F2"), ("filmcraft", "Blit here.", "split here"),
     ("filmcraft", "at a title that says summer in Rome.", "add a title that says summer in Rome"),
     ("pdfcraft", "Rotate page is one to two right.", "rotate pages 1 to 2 right")])

@@ -264,3 +264,17 @@ def test_without_a_vault_nothing_changes(monkeypatch):
     monkeypatch.setattr(obsidian, "available", lambda: False)
     assert steps("make a note with two eggs") == [{"do": "card", "title": "Note", "text": "With two eggs"}]
     assert steps("new note") is None
+
+
+@pytest.mark.parametrize("heard, app", [
+    ("Open grid crash.", "gridcraft"), ("Open Greed Grand", "gridcraft"), ("Open Greed Craft.", "gridcraft"),
+    ("open cloud code", "claude"), ("open film crash", "filmcraft"), ("open P.D.F. crafts", "pdfcraft")])
+def test_app_names_as_they_were_really_heard(heard, app):
+    class Apps:
+        def find(self, name):
+            return (name, "x") if name in ("gridcraft", "claude", "filmcraft", "pdfcraft") else None
+    assert reflex.parse(heard, Apps()).steps == [{"do": "open", "app": app}]
+
+
+def test_undue_is_undo():
+    assert reflex.parse("Undue.").steps == reflex.parse("undo").steps

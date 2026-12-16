@@ -7,6 +7,7 @@ clears them for the moment a screenshot is taken, so Claude never sees or clicks
 from __future__ import annotations
 
 import ctypes
+import ctypes.wintypes as W
 import math
 import os
 import threading
@@ -26,6 +27,47 @@ def _hide_from_capture(w: QWidget) -> None:
     """Keeps the overlay out of other programs' recordings. Windows 10 refuses this for see-through windows."""
     if not os.environ.get("WINGSUIT_SHOW_IN_CAPTURE"):
         ctypes.windll.user32.SetWindowDisplayAffinity(int(w.winId()), 0x11)
+
+
+user32 = ctypes.WinDLL("user32")  # our own copy, so these types can't clash with another module's
+user32.GetWindow.argtypes, user32.GetWindow.restype = [W.HWND, W.UINT], W.HWND
+user32.GetWindowLongW.argtypes = [W.HWND, ctypes.c_int]
+user32.IsWindowVisible.argtypes = [W.HWND]
+user32.SetWindowPos.argtypes = [W.HWND, W.HWND] + [ctypes.c_int] * 4 + [W.UINT]
+
+
+def sunk(hwnd: int) -> bool:
+    """Whether an ordinary window lies over this one. Windows can leave a window marked as always on top
+    and still put it behind others, so the mark proves nothing: only the real order does."""
+    above = user32.GetWindow(hwnd, 3)
+    for _ in range(500):  # the order can change while we walk it
+        if not above:
+            return False
+        if user32.IsWindowVisible(above) and not user32.GetWindowLongW(above, -20) & 0x8:
+            return True
+        above = user32.GetWindow(above, 3)
+    return False
+
+
+def lift(hwnd: int) -> None:
+    """Back over the ordinary windows, without taking the keyboard."""
+    for after in (-1, 0):  # mark it as always on top, then raise it: the mark alone moves nothing if it is already set
+        user32.SetWindowPos(hwnd, after, 0, 0, 0, 0, 0x1 | 0x2 | 0x10)
+
+
+class Float(QObject):
+    """Keeps the overlay over every ordinary window."""
+
+    def __init__(self, widgets) -> None:
+        super().__init__()
+        self.widgets = widgets
+        self.timer = QTimer(self, interval=300, timeout=self.check)
+        self.timer.start()
+
+    def check(self) -> None:
+        for w in self.widgets:
+            if w.isVisible() and sunk(int(w.winId())):
+                lift(int(w.winId()))
 
 
 class Veil(QObject):

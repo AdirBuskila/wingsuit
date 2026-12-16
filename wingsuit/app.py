@@ -19,7 +19,7 @@ from . import crafts
 from .crafts.channel import CraftError
 from .core import MODELS, Pilot, _explain, load_config, save_config
 from .control import TALK_KEY
-from .overlay import Card, Glow, Pill, Veil
+from .overlay import Float, Card, Glow, Pill, Veil
 from .snaps import Snaps
 
 CONNECT_SECONDS = 40  # then say so, and let simple commands work without Claude
@@ -46,6 +46,7 @@ class App:
         self.pill, self.glow, self.card = Pill(), Glow(), Card()
         control.ghost.windows = [int(w.winId()) for w in (self.pill, self.pill.flyer, self.card)]  # the glow never takes clicks
         control.veil = Veil((self.pill, self.pill.flyer, self.glow, self.card))
+        self.float = Float((self.glow, self.pill, self.pill.flyer, self.card))
         self.last_word = 0.0
         self.pill.hands_free = self.cfg["hands_free"]
         self.ears = self.voice = None
